@@ -2,6 +2,7 @@
 import { parseArgs } from 'node:util';
 import { caCommand } from './commands/ca.ts';
 import { connectCommand } from './commands/connect.ts';
+import { ejectCommand } from './commands/eject.ts';
 import { doctorCommand, initCommand, uninstallCommand } from './commands/init.ts';
 import { linkCommand, unlinkCommand } from './commands/link.ts';
 import { lsCommand } from './commands/ls.ts';
@@ -21,6 +22,7 @@ ${bold('COMMANDS')}
   plan          Show what unport would do to this project. Read-only.
   link          Write the compose override so \`docker compose up\` routes by hostname.
   unlink        Remove the override and restore plain compose behaviour.
+  eject         Write the override as a real compose file you own; leave unport behind.
   init          Set up this machine: CA, DNS resolver, shared network, edge.
   uninstall     Reverse everything init did.
   ls            Every routed service on the machine, across all projects.
@@ -44,8 +46,9 @@ ${bold('OPTIONS')}
   -p, --port <n>         (url) disambiguate a service with several ports;
                          (connect) local port to bind (default: the port the project asked for)
       --format <fmt>     (env) shell | dotenv | json   (default: shell)
+      --out <file>       (eject) filename to write   (default: compose.unport.yml)
       --print            (open) print the URL instead of launching a browser
-      --dry-run          (link) print what would be written, change nothing
+      --dry-run          (link, eject) print what would be written, change nothing
       --force            (link) link despite blocking issues; (init) regenerate the CA;
                          (open) open even if the page would fail
   -y, --yes              (init) skip the confirmation prompt
@@ -75,6 +78,7 @@ export async function main(argv: string[]): Promise<number> {
       all: { type: 'boolean', short: 'a' },
       port: { type: 'string', short: 'p' },
       format: { type: 'string' },
+      out: { type: 'string' },
       print: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
       version: { type: 'boolean', short: 'v' },
@@ -190,6 +194,17 @@ export async function main(argv: string[]): Promise<number> {
       });
     case 'unlink':
       return unlinkCommand({ dir: (values['dir'] as string | undefined) ?? process.cwd() });
+    case 'eject':
+      return ejectCommand({
+        dir: (values['dir'] as string | undefined) ?? process.cwd(),
+        tld,
+        ...(values['name'] ? { name: values['name'] as string } : {}),
+        ...(values['out'] ? { out: values['out'] as string } : {}),
+        ...(values['file'] ? { files: values['file'] as string[] } : {}),
+        ...(values['profile'] ? { profiles: values['profile'] as string[] } : {}),
+        ...(values['dry-run'] ? { dryRun: true } : {}),
+        ...(values['force'] ? { force: true } : {}),
+      });
     case 'plan':
       return planCommand({
         dir: (values['dir'] as string | undefined) ?? process.cwd(),

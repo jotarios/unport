@@ -270,34 +270,62 @@ export function addressLines(plan: Plan): string[] {
 const caExists = (): Promise<boolean> =>
   access(paths().caCert).then(() => true).catch(() => false);
 
-export async function unlinkCommand(opts: { dir: string }): Promise<number> {
-  const out = (s = '') => process.stdout.write(`${s}\n`);
-  const overridePath = path.join(opts.dir, OVERRIDE_FILE);
-  const envPath = path.join(opts.dir, '.env');
-  let changed = 0;
+export type ClearedEnv = 'removed' | 'stripped' | 'none';
+
+export interface ClearedLink {
+  /** the .unport.override.yml file was present and removed */
+  override: boolean;
+  env: ClearedEnv;
+}
+
+/** Undo everything `link` wrote to a repo: the override file and the
+ *  COMPOSE_FILE / UNPORT_NAME wiring in `.env`. Both `unlink` and `eject` need
+ *  this, and the rule for what counts as unport residue in `.env` is subtle
+ *  enough (§ the redundant-COMPOSE_FILE case) that it must live in one place. */
+export async function clearLinkState(dir: string): Promise<ClearedLink> {
+  const overridePath = path.join(dir, OVERRIDE_FILE);
+  const envPath = path.join(dir, '.env');
+  const cleared: ClearedLink = { override: false, env: 'none' };
 
   if (await exists(overridePath)) {
     await rm(overridePath);
-    out(`  ${red('-')} ${OVERRIDE_FILE}`);
-    changed++;
+    cleared.override = true;
   }
 
   if (await exists(envPath)) {
     const before = await readFile(envPath, 'utf8');
     // A COMPOSE_FILE that merely restates what compose discovers on its own is
     // residue from linking, not the project's own configuration. Leaving it
-    // behind means `unlink` did not actually restore the repo.
-    const after = removeEnvVar(stripFromEnv(before, await detectComposeFiles(opts.dir)), 'UNPORT_NAME');
+    // behind means the repo was not actually restored.
+    const after = removeEnvVar(stripFromEnv(before, await detectComposeFiles(dir)), 'UNPORT_NAME');
     if (after !== before) {
       if (after.trim() === '') {
         await rm(envPath);
-        out(`  ${red('-')} .env ${dim('(created by unport, now empty)')}`);
+        cleared.env = 'removed';
       } else {
         await writeFile(envPath, after, 'utf8');
-        out(`  ${red('~')} .env ${dim('removed unport from COMPOSE_FILE')}`);
+        cleared.env = 'stripped';
       }
-      changed++;
     }
+  }
+  return cleared;
+}
+
+export async function unlinkCommand(opts: { dir: string }): Promise<number> {
+  const out = (s = '') => process.stdout.write(`${s}\n`);
+  const cleared = await clearLinkState(opts.dir);
+  let changed = 0;
+
+  if (cleared.override) {
+    out(`  ${red('-')} ${OVERRIDE_FILE}`);
+    changed++;
+  }
+  if (cleared.env === 'removed') {
+    out(`  ${red('-')} .env ${dim('(created by unport, now empty)')}`);
+    changed++;
+  } else if (cleared.env === 'stripped') {
+    out(`  ${red('~')} .env ${dim('removed unport from COMPOSE_FILE')}`);
+    changed++;
   }
 
   out(changed === 0 ? dim('  nothing to unlink') : `\n  ${dim('`docker compose up` is back to its original behaviour')}`);
