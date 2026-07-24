@@ -7,6 +7,7 @@
 import { execFile } from 'node:child_process';
 import { access } from 'node:fs/promises';
 import { promisify } from 'node:util';
+import { detectEdgeConflicts } from './conflicts.ts';
 import { hostPortHolders, type PortHolder } from './edge.ts';
 import { DNS_PORT, resolverFile } from './paths.ts';
 import { isHostPortFree } from './ports.ts';
@@ -139,6 +140,21 @@ export async function preflight(tld: string): Promise<Check[]> {
         fix: 'the DNS resolver needs this port; choose another with --dns-port',
       });
     }
+  }
+
+  // --- foreign proxies squatting the loopback edge ports (§4.9) ---
+  // The port checks above see only what `docker ps` reports on 127.0.0.1. A
+  // native daemon, a root-owned process, or anything on `::1` is invisible to
+  // them — which is how portless served every browser request while doctor
+  // reported a clean install. A TLS handshake sees all of it: whatever answers
+  // that is not unport's own CA is a foreign proxy competing for dev traffic.
+  for (const c of await detectEdgeConflicts({ tld })) {
+    checks.push({
+      name: c.address.includes(':') ? 'proxy on [::1]' : `proxy on ${c.address}`,
+      status: 'warn',
+      detail: `${c.who} is answering :${c.port}${c.issuer ? ` (CA: ${c.issuer})` : ''} — ${c.impact}`,
+      fix: c.fix,
+    });
   }
 
   // --- resolver ---

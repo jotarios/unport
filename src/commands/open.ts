@@ -11,6 +11,7 @@ import dns from 'node:dns/promises';
 import { promisify } from 'node:util';
 import { projectContext } from '../core/context.ts';
 import { blocks, describe, driftLines } from '../core/drift.ts';
+import { detectEdgeConflicts } from '../core/conflicts.ts';
 import { edgeStatus } from '../core/edge.ts';
 import { liveServices } from '../core/routes.ts';
 import { readState } from '../core/state.ts';
@@ -105,6 +106,15 @@ export async function openCommand(opts: OpenOptions): Promise<number> {
     }
     err(dim('--force opens it anyway'));
     return 1;
+  }
+
+  // A browser is exactly the client that prefers IPv6 and reuses connections,
+  // so if another proxy is squatting the loopback edge port, this launch is how
+  // the user lands on its page. Warn before opening — advisory, not blocking,
+  // because unport's own address is correct and works.
+  for (const c of await detectEdgeConflicts({ tld: opts.tld })) {
+    err(`${yellow('!')} ${c.who} also answers on ${c.address.includes(':') ? `[${c.address}]` : c.address}:${c.port}`);
+    err(`   ${dim(`if this tab shows the wrong page, ${c.fix}`)}`);
   }
 
   try {

@@ -469,6 +469,20 @@ stays generated rather than hand-maintained.
   `ports:` should not become reachable because a tool got clever.
 - The CA private key is a machine-compromise vector. 0600, per-user,
   never in the repo, and `uninstall` must actually untrust it.
+- **Detect other loopback proxies — do not assume unport is alone.** portless
+  taught this the expensive way (see §4.7): another dev proxy on the same
+  loopback edge port serves the browser while unport reports a clean install,
+  and the user debugs someone else's 404. The old port checks could never catch
+  it — `docker ps` sees only containers, unprivileged `lsof` cannot see a
+  root-owned daemon, and neither looked at `::1`. A **TLS handshake sees all of
+  them**: every local-HTTPS proxy signs with its own CA, and the issuer CN is a
+  privilege-free fingerprint (portless → `portless Local CA`, Caddy, mkcert,
+  puma-dev, a foreign Traefik). `doctor`/`init` probe both loopback families on
+  the HTTPS edge port and name anything whose CA is not unport's; `open` repeats
+  the check before launching a browser, since that is the client that walks into
+  it. This is the general form of the fix — it is not portless-specific, and it
+  is the shape every future "unport looks broken but isn't" report should be
+  triaged against.
 
 ---
 
