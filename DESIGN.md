@@ -372,7 +372,16 @@ Three answers:
    should intervene only where there is an actual conflict — that is the whole
    premise of the tool.
 2. `unport connect postgres` — ad-hoc forward, port printed, dies on Ctrl-C.
-   A convenience layer over (1), not a replacement for it.
+   A convenience layer over (1), not a replacement for it. **Built.** Because the
+   target is already on loopback (per (1)), this needs no sidecar container — it
+   is a host-side socket relay, `net` piping two sockets. Its whole reason to
+   exist is the collision case: when (1) had to move `5433` to an opaque
+   `27507`, `connect` defaults its local port to the *original* `5433`, so the
+   `.env` and the saved GUI connection work unchanged. If that port is itself
+   busy (usually *because* the collision that displaced this service is still
+   holding it), it says so and takes `--port`. When the port was never moved it
+   reports the service is already reachable rather than forwarding a port onto
+   itself.
 3. Unix sockets in `~/.unport/sockets/<project>/<service>.sock` for clients
    that support them.
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
 import { caCommand } from './commands/ca.ts';
+import { connectCommand } from './commands/connect.ts';
 import { doctorCommand, initCommand, uninstallCommand } from './commands/init.ts';
 import { linkCommand, unlinkCommand } from './commands/link.ts';
 import { lsCommand } from './commands/ls.ts';
@@ -26,6 +27,7 @@ ${bold('COMMANDS')}
   url [svc]     Print one address, for scripting: curl $(unport url api)/health
   env [svc]     Connection variables for host tooling: eval $(unport env)
   open [svc]    Open a routed service in the browser.
+  connect <svc> Forward a database/TCP service to a local port; holds open until Ctrl-C.
   doctor        Diagnose the install and this machine.
   ca            path | trust | untrust — the local certificate authority.
   edge          start | stop | status — manage the edge containers.
@@ -39,7 +41,8 @@ ${bold('OPTIONS')}
                          (hostnames only; compose's project name is untouched)
       --json             machine-readable output
   -a, --all              (ls) include stopped containers; (url) print every address
-  -p, --port <n>         (url) disambiguate a service with several ports
+  -p, --port <n>         (url) disambiguate a service with several ports;
+                         (connect) local port to bind (default: the port the project asked for)
       --format <fmt>     (env) shell | dotenv | json   (default: shell)
       --print            (open) print the URL instead of launching a browser
       --dry-run          (link) print what would be written, change nothing
@@ -148,6 +151,21 @@ export async function main(argv: string[]): Promise<number> {
         ...(values['file'] ? { files: values['file'] as string[] } : {}),
         ...(values['profile'] ? { profiles: values['profile'] as string[] } : {}),
       });
+    case 'connect': {
+      const port = values['port'] ? Number(values['port']) : undefined;
+      if (port !== undefined && !Number.isFinite(port)) {
+        process.stderr.write(`${red('--port must be a number')}\n`);
+        return 1;
+      }
+      return connectCommand({
+        dir: (values['dir'] as string | undefined) ?? process.cwd(),
+        tld,
+        ...(positionals[1] ? { target: positionals[1] } : {}),
+        ...(port !== undefined ? { port } : {}),
+        ...(values['file'] ? { files: values['file'] as string[] } : {}),
+        ...(values['profile'] ? { profiles: values['profile'] as string[] } : {}),
+      });
+    }
     case 'ca':
       return caCommand(positionals[1] ?? 'path');
     case 'doctor':
