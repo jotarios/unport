@@ -4,7 +4,7 @@ import { corefile } from '../src/core/edge.ts';
 
 describe('corefile — IPv4-only loopback resolution', () => {
   it('answers A with 127.0.0.1', () => {
-    assert.match(corefile('test'), /IN A\s*\n\s*answer "\{\{ \.Name \}\} 60 IN A 127\.0\.0\.1"/);
+    assert.match(corefile('test'), /template IN A \{[^}]*answer "\{\{ \.Name \}\} 60 IN A 127\.0\.0\.1"/s);
   });
 
   // Regression: the edge publishes 127.0.0.1:443, not [::1]:443. Synthesizing
