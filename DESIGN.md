@@ -421,6 +421,19 @@ stays generated rather than hand-maintained.
   `doctor` must test resolution explicitly and name the VPN process if found.
 - Browsers cache DNS and HSTS independently of the OS. `doctor` should say
   "also try `chrome://net-internals/#dns`".
+- **IPv4 loopback only — never advertise AAAA.** The edge publishes
+  `127.0.0.1:443`, not `[::1]:443`, so the resolver must answer `A → 127.0.0.1`
+  and return AAAA as NODATA (NOERROR, no records), *not* `AAAA → ::1`. This
+  bit hard in real testing: browsers and the default `curl` prefer IPv6, so
+  synthesizing `::1` sent every browser to a port the edge does not listen on.
+  With another `.test`/`.localhost` proxy installed the symptom is worse than a
+  refused connection — portless runs a **root daemon on `::1:443`**, and its
+  catch-all 404 answered instead, so unport looked broken (someone else's 404,
+  someone else's CA) while its own IPv4 routing was returning 200 the whole
+  time. Answering NODATA makes the client fall back to the A record, and as a
+  bonus lets unport (IPv4 `.test`) and portless (IPv6) coexist. If dual-stack
+  is ever wanted, the fix is to *also bind* `[::1]` on the edge, not to
+  advertise an address nothing serves.
 
 ### 4.8 Lifecycle
 
