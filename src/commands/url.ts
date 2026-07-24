@@ -10,13 +10,12 @@
  *  guess: silently picking one of two ports would produce a script that works
  *  until it quietly doesn't. */
 
-import { resolveProject } from '../compose/resolve.ts';
-import { readEnvVar, resolveLabel } from '../core/label.ts';
-import { buildPlan, type Plan, type Route } from '../core/plan.ts';
-import { isHostPortFree } from '../core/ports.ts';
-import { liveServices, selfAwareProbe } from '../core/routes.ts';
+import { projectContext } from '../core/context.ts';
+import { driftLines } from '../core/drift.ts';
+import type { Plan, Route } from '../core/plan.ts';
+import { liveServices } from '../core/routes.ts';
 import { dim, red } from '../util/fmt.ts';
-import { baseComposeFiles } from './link.ts';
+import { baseComposeFiles, overrideProbe } from './link.ts';
 
 export interface UrlOptions {
   dir: string;
@@ -68,24 +67,17 @@ async function fromLiveState(opts: UrlOptions, target: string): Promise<number> 
 /** Default: resolve within the project in `dir`, so `url` agrees with `link`
  *  whether or not anything is running yet. */
 async function fromProject(opts: UrlOptions): Promise<number> {
-  const project = await resolveProject({
-    dir: opts.dir,
-    files: await baseComposeFiles(opts.dir, opts.files),
-    ...(opts.profiles ? { profiles: opts.profiles } : {}),
-  });
+  const { plan, drift } = await projectContext(
+    { dir: opts.dir, tld: opts.tld, files: opts.files, profiles: opts.profiles },
+    baseComposeFiles,
+    overrideProbe,
+  );
 
-  const label = resolveLabel({
-    flag: undefined,
-    env: await readEnvVar(opts.dir, 'UNPORT_NAME'),
-    composeFile: project['x-unport']?.name,
-    projectName: project.name,
-  });
-
-  const plan = await buildPlan(project, {
-    tld: opts.tld,
-    label: label.label,
-    probe: await selfAwareProbe(project.name, isHostPortFree),
-  });
+  // Warned about before the address is printed, not after: on a terminal both
+  // streams interleave, and a caveat that arrives after the thing it qualifies
+  // reads as being about the next command. stdout still gets exactly the
+  // address, so `curl $(unport url api)` is unaffected either way (§4.11).
+  for (const line of driftLines(drift)) err(line);
 
   const routed = plan.routes.filter((r) => r.kind === 'http' || r.kind === 'tcp');
 

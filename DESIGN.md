@@ -32,8 +32,10 @@ Three moving parts:
 1. **DNS** — a wildcard resolver so `*.test` hits loopback on the host.
 2. **Edge** — one long-lived reverse proxy container, attached to a shared
    `unport` network, holding the only published ports on the machine (80/443).
-3. **Compose shim** — `unport up` runs your project with `ports:` stripped, the
-   `unport` network attached, and routing labels added.
+3. **Compose override** — a generated file that strips `ports:`, attaches the
+   `unport` network and adds routing labels. `unport link` writes it and wires
+   `COMPOSE_FILE`; your own `docker compose up` picks it up. Unport does not run
+   your project — see §2, "Non-goal".
 
 ### Why the edge must be a container
 
@@ -113,76 +115,38 @@ the caveat documented.
 
 | Command | Does |
 |---|---|
-| `unport up [svc...]` | `docker compose up` with the transform applied. Passes through `-d --build --wait --force-recreate --remove-orphans --scale`. On success prints the URL table. |
-| `unport down` / `stop` / `restart` | Passthrough + route cleanup. |
-| `unport ps` | Compose `ps` plus a URL column. |
-| `unport ls` | **Cross-project.** Every routed service on the machine, project, health, URL. This is the "what's running and where" command. |
+| `unport ls` | **Cross-project.** Every routed service on the machine, project, health, URL. This is the "what is running and where" command. |
 | `unport url <svc>` | Prints one URL. Scriptable: `curl $(unport url api)/health`. |
-| `unport open [svc]` | Opens browser. No arg → project's primary service. |
+| `unport open [svc]` | Opens browser. No arg → the project’s only web service; refuses to guess between two. |
 | `unport env <svc>` | Emits connection env for the host: `DATABASE_URL=…`, `REDIS_URL=…`. `--format shell\|dotenv\|json`. |
-| `unport logs`, `exec`, `run`, `build`, `pull`, `config` | Thin passthrough so unport can fully replace `docker compose` in muscle memory. |
 
-#### What `up` actually is
+Note what is *not* in that table: `up`, `down`, `ps`, `logs`, `exec`, `restart`.
 
-Sugar over `link` + `docker compose up`, not a second implementation. It
-relinks when the override is missing or older than the compose files, creates
-the shared network, starts the edge, then execs compose. Three contracts make
-it a wrapper rather than a fork:
+### Non-goal: replacing the compose CLI
 
-- **Unrecognised flags reach compose verbatim, in the right slot.** Compose
-  splits its flags into global ones that must precede the subcommand (`-f`,
-  `-p`, `--profile`, `--env-file`) and subcommand ones that must follow it
-  (`-d`, `--build`, `--scale`), so appending everything to the tail turns
-  `unport up -p foo` into `unknown flag`. `--` forces the remainder through
-  untouched, for anything both tools claim.
-- **Compose's exit code is returned unchanged**, because `unport up --wait ||
-  rollback` has to work. A signal death becomes `128+n`, as a shell reports it.
-- **Compose owns the terminal and Ctrl-C.** stdio is inherited so build progress
-  and logs stream live. On a TTY the line discipline already delivered SIGINT to
-  the whole foreground process group, so unport holds the signal rather than
-  relaying it — a second SIGINT is how compose is told to *force*-kill. Off a
-  TTY (CI, a supervisor) only the parent was signalled, so it is relayed. Either
-  way unport never exits before compose has finished stopping containers.
+An earlier draft of this document promised "thin passthrough so unport can
+fully replace `docker compose` in muscle memory", and `up` and `down` were
+built against it. Both were deleted. The reasoning:
 
-Staleness deliberately ignores `.env` even though compose reads it: `link`
-writes the override first and `.env` second, so `.env` is always the newer file
-and every `up` would relink forever.
+- **The wrapper set has no natural edge.** `up` and `down` immediately imply
+  `logs`, `ps`, `exec`, `restart`, `build`, `pull`. Every one is a surface that
+  can silently diverge from the real thing, and the line between "these two"
+  and "the rest" is arbitrary.
+- **Every wrapper is a second place to be wrong.** Building `down` surfaced
+  this concretely: it has to compute the same `-f` list and the same `-p` as
+  `up`, or it tears down something else — and compose exits 0 either way. That
+  is a bug class unport created for itself and then had to defend against.
+- **The override already wins.** `link` writes a file and wires `COMPOSE_FILE`;
+  after that the developer's existing `docker compose up` works unchanged, and
+  so do their Makefile, their CI, their IDE and the teammate who has never
+  installed unport. A wrapper is strictly worse than that on every axis except
+  keystrokes.
 
-Attached runs print the address table *before* handing over the terminal —
-printing it "on success" would mean printing it at shutdown, when the addresses
-are already dead. Detached runs print it after, where it reflects reality.
+So unport writes files and answers questions. It does not run your project.
 
-#### `down` and the project-identity trap
-
-`down` shares the invocation builder with `up`, because a teardown computed
-differently from the startup tears down something else. Two failures are
-specific to it, and both are silent — compose exits 0 whether it removed twelve
-containers or none.
-
-**A broken compose file must not strand your containers.** "I edited the YAML,
-now stop everything" is exactly when `down` matters, and it is exactly when
-`docker compose down` refuses. Compose can tear a project down from labels
-alone, so a resolution failure degrades to `docker compose -p <name> down`
-instead of to a dead end.
-
-**The project name is derived, not stored.** Rename the directory and compose
-computes a different name; every container started under the old one is now
-unreachable by name, and `docker compose down` reports success having removed
-nothing. Detecting it needs two signals, because neither survives every case:
-
-| Signal | Catches | Blind to |
-|---|---|---|
-| `com.docker.compose.project.working_dir` on the containers | a changed `COMPOSE_PROJECT_NAME` | a renamed directory — the label still names the old path |
-| `unport.project` recorded in the override | a renamed directory, since the file moves with it | a project that was never linked |
-
-When the derived project has no containers and a stranded one does, `down`
-refuses and names the fix (`unport down -p <old>`); with `-v` it says
-explicitly that the stranded project's volumes would be left behind. When both
-exist it proceeds and reports the leftovers rather than blocking — the user
-asked to tear down the current project and that is what happens.
-
-`down` deliberately leaves the override and the certificate in place, so `up`
-brings the same addresses back. Removing them is `unlink`'s job.
+What `up` did that `link` alone cannot is notice that the compose file changed
+after the override was generated. That is a real gap and it belongs in the
+read-only commands, not in a wrapper — see §4.11.
 
 ### Escape hatches — the ones that make it adoptable
 
@@ -533,6 +497,41 @@ entry port only; every non-HTTP port on the gateway keeps its published
 mapping, and the TLS twin of the entry port is dropped rather than
 republished.
 
+### 4.11 Drift — when unport's answer stops matching reality
+
+The override is generated once and then goes stale on its own. Nothing in the
+developer's loop re-runs unport: they edit `docker-compose.yml`, run
+`docker compose up`, and compose happily merges a months-old override. This is
+the one real cost of not owning `up`, and it has to be paid in the read-only
+commands instead — which is the better place anyway, because a wrapper only
+catches the user who typed the wrapper.
+
+Three ways the answer goes wrong, in increasing order of how badly:
+
+**Stale.** A compose file is newer than the override. The project runs, but a
+service added since the last `link` publishes its ports normally and is missing
+from every unport address. Detectable by mtime.
+
+**Renamed.** The directory moved, or `COMPOSE_PROJECT_NAME` changed, so compose
+now derives a different project name than the override was generated for. The
+containers are still running under the old name; nothing that resolves the
+directory can see them. Detectable by comparing `unport.project` in the override
+against the name compose derives now.
+
+**Divergent.** The plan computed from the compose files does not match the
+labels on the containers that are actually running. This is the one that
+matters most, because it is the case where `unport url api` prints an address
+and the user pastes it into a terminal and gets nothing. It subsumes the other
+two — any cause of drift ends here — and it is checkable directly: the routing
+labels are on the containers.
+
+The rule for where this surfaces: **`url` never lets a bad address reach
+stdout silently.** Its whole contract is `curl $(unport url api)/health`, so
+the warning goes to stderr, where command substitution will not swallow it, and
+the address is still printed — refusing to answer would break the scripting
+contract to prevent a problem the user can see for themselves. `plan` reports
+drift as a first-class section, since inspecting is what it is for.
+
 ## 5. Decisions I'd make now
 
 | Question | Call |
@@ -546,7 +545,8 @@ republished.
 
 ## 6. MVP cut
 
-`init` → `plan` → `up` / `down` / `ls` / `url` / `open` → `doctor`.
+`init` → `plan` → `link` → `ls` / `url` / `open` → `doctor`.
+Running the project stays `docker compose up`.
 HTTP/HTTPS routing only, single compose file, no TCP, no scaling.
 Everything in §4 that isn't handled yet must show up as a `plan` warning rather
 than a surprise at runtime — a tool like this earns trust by being explicit

@@ -2,7 +2,9 @@
  *  First command anyone should run on an existing repo (DESIGN.md §5). */
 
 import { listProfiles, resolveProject } from '../compose/resolve.ts';
-import { baseComposeFiles } from './link.ts';
+import { baseComposeFiles, overrideProbe } from './link.ts';
+import { detectDrift } from '../core/context.ts';
+import { describe, type Drift } from '../core/drift.ts';
 import { isHostPortFree } from '../core/ports.ts';
 import { selfAwareProbe } from '../core/routes.ts';
 import { readEnvVar, resolveLabel } from '../core/label.ts';
@@ -56,16 +58,24 @@ export async function planCommand(opts: PlanCommandOptions): Promise<number> {
     probe: await selfAwareProbe(project.name, isHostPortFree),
   });
 
+  const drift = await detectDrift({
+    dir: opts.dir,
+    files: resolveOpts.files ?? [],
+    project,
+    plan,
+    override: overrideProbe,
+  });
+
   if (opts.json) {
-    process.stdout.write(`${JSON.stringify(plan, null, 2)}\n`);
+    process.stdout.write(`${JSON.stringify({ ...plan, drift }, null, 2)}\n`);
     return plan.warnings.some((w) => w.level === 'error') ? 1 : 0;
   }
 
-  render(plan, Object.keys(project.services).length, label.source);
+  render(plan, Object.keys(project.services).length, label.source, drift);
   return plan.warnings.some((w) => w.level === 'error') ? 1 : 0;
 }
 
-function render(plan: Plan, serviceCount: number, labelSource: string): void {
+function render(plan: Plan, serviceCount: number, labelSource: string, drift: readonly Drift[]): void {
   const out = (s = '') => process.stdout.write(`${s}\n`);
 
   out();
@@ -73,6 +83,19 @@ function render(plan: Plan, serviceCount: number, labelSource: string): void {
   const via = plan.label === plan.project ? '' : `   label from ${labelSource} (project: ${plan.project})`;
   out(dim(`tld .${plan.tld}   bind 127.0.0.1   edge :80 :443   ${serviceCount} services${via}`));
   out();
+
+  // Before the plan, not after it: everything below describes what unport
+  // WOULD do, and drift is the news that it is not what is currently deployed.
+  // Reading the routes first and the caveat last gets the order backwards.
+  if (drift.length > 0) {
+    out(`${bold('DRIFT')} ${dim('— what is deployed is not this plan')}`);
+    for (const d of drift) {
+      const { message, fix } = describe(d);
+      out(`  ${yellow('!')} ${message}`);
+      out(`      ${dim(fix)}`);
+    }
+    out();
+  }
 
   if (plan.gateway) {
     out(bold('GATEWAY') + dim('  — project ships its own reverse proxy'));

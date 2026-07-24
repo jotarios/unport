@@ -10,11 +10,12 @@ import { execFile } from 'node:child_process';
 import dns from 'node:dns/promises';
 import { promisify } from 'node:util';
 import { projectContext } from '../core/context.ts';
+import { blocks, describe, driftLines } from '../core/drift.ts';
 import { edgeStatus } from '../core/edge.ts';
 import { liveServices } from '../core/routes.ts';
 import { readState } from '../core/state.ts';
 import { cyan, dim, green, red, yellow } from '../util/fmt.ts';
-import { baseComposeFiles } from './link.ts';
+import { baseComposeFiles, overrideProbe } from './link.ts';
 
 const run = promisify(execFile);
 const err = (s: string) => process.stderr.write(`${s}\n`);
@@ -30,9 +31,10 @@ export interface OpenOptions {
 }
 
 export async function openCommand(opts: OpenOptions): Promise<number> {
-  const { plan } = await projectContext(
+  const { plan, drift } = await projectContext(
     { dir: opts.dir, tld: opts.tld, files: opts.files, profiles: opts.profiles },
     baseComposeFiles,
+    overrideProbe,
   );
 
   const http = plan.routes.filter((r) => r.kind === 'http');
@@ -82,7 +84,19 @@ export async function openCommand(opts: OpenOptions): Promise<number> {
     return 0;
   }
 
-  const problems = await diagnose(host, route.service, plan.label);
+  // Drift is a first-class reason not to open: it is precisely how you end up
+  // with a tab pointed at a hostname no container answers on, which is the
+  // failure this command exists to prevent (§4.11). Only the drift that makes
+  // the address wrong *now* blocks; a merely stale file is reported and opened.
+  for (const line of driftLines(drift.filter((d) => !blocks(d)))) err(line);
+
+  const problems = [
+    ...drift.filter(blocks).map((d) => {
+      const { message, fix } = describe(d);
+      return { what: message, fix };
+    }),
+    ...(await diagnose(host, route.service, plan.label)),
+  ];
   if (problems.length > 0 && !opts.force) {
     err(`${red('not opening')} ${url} — it would fail:`);
     for (const p of problems) {

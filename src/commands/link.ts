@@ -246,7 +246,11 @@ export async function overrideIdentity(
   return { project, label: label ?? project };
 }
 
-/** The address table, shared by `link` and `up` so they cannot drift. */
+/** Handed to the read-only commands so they can detect drift without importing
+ *  the commands layer (§4.11). */
+export const overrideProbe = { file: OVERRIDE_FILE, identity: overrideIdentity };
+
+/** The address table. */
 export function addressLines(plan: Plan): string[] {
   const lines: string[] = [];
   for (const r of plan.routes) {

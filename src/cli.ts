@@ -8,9 +8,6 @@ import { envCommand } from './commands/env.ts';
 import { openCommand } from './commands/open.ts';
 import { urlCommand } from './commands/url.ts';
 import { planCommand } from './commands/plan.ts';
-import { upCommand } from './commands/up.ts';
-import { downCommand } from './commands/down.ts';
-import { splitCommand } from './core/argv.ts';
 import { bold, dim, red } from './util/fmt.ts';
 
 const USAGE = `
@@ -23,8 +20,6 @@ ${bold('COMMANDS')}
   plan          Show what unport would do to this project. Read-only.
   link          Write the compose override so \`docker compose up\` routes by hostname.
   unlink        Remove the override and restore plain compose behaviour.
-  up            Link if needed, then \`docker compose up\`. Flags pass through.
-  down          \`docker compose down\` aimed at exactly what \`up\` started.
   init          Set up this machine: CA, DNS resolver, shared network, edge.
   uninstall     Reverse everything init did.
   ls            Every routed service on the machine, across all projects.
@@ -47,9 +42,7 @@ ${bold('OPTIONS')}
   -p, --port <n>         (url) disambiguate a service with several ports
       --format <fmt>     (env) shell | dotenv | json   (default: shell)
       --print            (open) print the URL instead of launching a browser
-      --no-link          (up) run compose without refreshing the override
-      --dry-run          (link) print what would be written, change nothing;
-                         (up) print the compose command, change nothing
+      --dry-run          (link) print what would be written, change nothing
       --force            (link) link despite blocking issues; (init) regenerate the CA;
                          (open) open even if the page would fail
   -y, --yes              (init) skip the confirmation prompt
@@ -60,15 +53,6 @@ ${bold('OPTIONS')}
 `;
 
 export async function main(argv: string[]): Promise<number> {
-  // `up` is a passthrough: parsing its arguments with a fixed option table
-  // would turn `--scale web=3` into a boolean plus a stray positional. It gets
-  // the raw tail instead, minus the command word itself.
-  const raw = splitCommand(argv);
-  if (raw.command === 'up' || raw.command === 'down') {
-    const rest = [...argv.slice(0, raw.index), ...argv.slice(raw.index + 1)];
-    return raw.command === 'up' ? upCommand(rest) : downCommand(rest);
-  }
-
   const { values, positionals } = parseArgs({
     args: argv,
     allowPositionals: true,
