@@ -14,6 +14,7 @@
  *
  *  The IO lives here; the decision (`classify`, `identify`) is pure and tested. */
 
+import http from 'node:http';
 import net from 'node:net';
 import tls from 'node:tls';
 
@@ -93,39 +94,30 @@ export interface Conflict {
   fix: string;
 }
 
-/** Name the squatter from the CA that signed its certificate. */
-export function identify(issuer: string | undefined): string {
-  if (!issuer) return 'an unrecognised TLS service';
-  const cn = issuer.toLowerCase();
-  if (cn.includes('portless')) return 'portless';
-  if (cn.includes('caddy')) return 'Caddy';
-  if (cn.includes('puma-dev')) return 'puma-dev';
-  if (cn.includes('mkcert')) return 'an mkcert-based proxy';
-  if (cn.includes('traefik')) return 'another Traefik (not unport’s edge)';
-  return `a proxy signing with "${issuer}"`;
+/** Name the squatter from any signature it exposes — the CA CN on its cert
+ *  (:443) or the `Server` header on its response (:80). Both are stable
+ *  fingerprints for the proxies people actually run. */
+export function identify(signature: string | undefined): string {
+  if (!signature) return 'an unrecognised service';
+  const s = signature.toLowerCase();
+  if (s.includes('portless')) return 'portless';
+  if (s.includes('caddy')) return 'Caddy';
+  if (s.includes('puma-dev')) return 'puma-dev';
+  if (s.includes('mkcert')) return 'an mkcert-based proxy';
+  if (s.includes('traefik')) return 'another Traefik (not unport’s edge)';
+  if (s.includes('nginx')) return 'an nginx';
+  return `a proxy identifying as "${signature}"`;
 }
 
-/** unport's own edge, in every cert it might present. Normally the per-project
- *  CA-signed cert; before any project is linked, Traefik's built-in default. */
-function isOurs(issuer: string | undefined): boolean {
-  if (!issuer) return false;
-  return issuer === OUR_CA_CN || /traefik default cert/i.test(issuer);
-}
-
-/** Turn a probe result into a conflict, or nothing when the responder is ours
- *  or absent. Pure, so the whole policy is testable without a socket. */
-export function classify(r: Responder): Conflict | undefined {
-  if (!r.reachable || isOurs(r.issuer)) return undefined;
-
-  const who = identify(r.issuer);
-  const ipv6 = r.address.includes(':');
-  const at = ipv6 ? `[${r.address}]:${r.port}` : `${r.address}:${r.port}`;
-
+/** Build the conflict record shared by the TLS and HTTP paths. */
+function toConflict(address: string, port: number, who: string, issuer?: string): Conflict {
+  const ipv6 = address.includes(':');
+  const at = ipv6 ? `[${address}]:${port}` : `${address}:${port}`;
   return {
-    address: r.address,
-    port: r.port,
+    address,
+    port,
     who,
-    ...(r.issuer ? { issuer: r.issuer } : {}),
+    ...(issuer ? { issuer } : {}),
     // unport now resolves .test to IPv4 only, so a fresh client is safe. The
     // residual hazard is a client that already reached the squatter and cached
     // the connection — which is precisely how this surfaced.
@@ -138,20 +130,102 @@ export function classify(r: Responder): Conflict | undefined {
   };
 }
 
-/** Probe both loopback families on the edge's HTTPS port and report anything
- *  that is not unport answering there. */
+/** unport's own edge, in every cert it might present. Normally the per-project
+ *  CA-signed cert; before any project is linked, Traefik's built-in default. */
+function isOurs(issuer: string | undefined): boolean {
+  if (!issuer) return false;
+  return issuer === OUR_CA_CN || /traefik default cert/i.test(issuer);
+}
+
+/** Turn a TLS probe result into a conflict, or nothing when the responder is
+ *  ours or absent. Pure, so the whole policy is testable without a socket. */
+export function classify(r: Responder): Conflict | undefined {
+  if (!r.reachable || isOurs(r.issuer)) return undefined;
+  return toConflict(r.address, r.port, identify(r.issuer), r.issuer);
+}
+
+export interface HttpResponder {
+  address: string;
+  port: number;
+  reachable: boolean;
+  status?: number;
+  location?: string;
+  server?: string;
+  /** true when an identifying header (e.g. x-portless) was present */
+  portless?: boolean;
+}
+
+/** Probe an HTTP port. There is no certificate to fingerprint on :80, so the
+ *  tell is behaviour: unport's edge redirects every request to https on the
+ *  same host. Anything else — a page, a 404, a redirect elsewhere — is foreign,
+ *  and its `Server` header usually names it. */
+export function probeHttp(address: string, port: number, host: string): Promise<HttpResponder> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (r: HttpResponder): void => {
+      if (settled) return;
+      settled = true;
+      resolve(r);
+    };
+    const req = http.request(
+      { host: address, port, method: 'GET', path: '/', headers: { host }, timeout: CONNECT_TIMEOUT_MS },
+      (res) => {
+        res.resume(); // drain, or the socket never frees
+        const header = (v: string | string[] | undefined): string | undefined =>
+          Array.isArray(v) ? v[0] : v;
+        finish({
+          address,
+          port,
+          reachable: true,
+          ...(res.statusCode !== undefined ? { status: res.statusCode } : {}),
+          ...(header(res.headers.location) ? { location: header(res.headers.location) } : {}),
+          ...(header(res.headers.server) ? { server: header(res.headers.server) } : {}),
+          ...(res.headers['x-portless'] ? { portless: true } : {}),
+        });
+      },
+    );
+    req.once('timeout', () => { req.destroy(); finish({ address, port, reachable: false }); });
+    req.once('error', () => finish({ address, port, reachable: false }));
+    req.end();
+  });
+}
+
+/** unport's edge redirects every :80 request to https on the same host. That
+ *  exact behaviour — a permanent redirect whose target is https on the host the
+ *  client asked for — is the plaintext equivalent of presenting our CA. */
+function isOurRedirect(r: HttpResponder, expectedHost: string): boolean {
+  const permanent = r.status === 301 || r.status === 308;
+  return permanent && (r.location ?? '').startsWith(`https://${expectedHost}`);
+}
+
+export function classifyHttp(r: HttpResponder, expectedHost: string): Conflict | undefined {
+  if (!r.reachable || isOurRedirect(r, expectedHost)) return undefined;
+  // x-portless is decisive; otherwise the Server header is the best signature.
+  const who = r.portless ? 'portless' : identify(r.server);
+  return toConflict(r.address, r.port, who);
+}
+
+/** Probe both loopback families on both edge ports and report anything that is
+ *  not unport answering there. :443 is fingerprinted by cert, :80 by the
+ *  redirect behaviour — a squatter on either is a squatter. */
 export async function detectEdgeConflicts(opts: {
   tld: string;
   httpsPort?: number;
+  httpPort?: number;
   addresses?: readonly string[];
 }): Promise<Conflict[]> {
-  const port = opts.httpsPort ?? 443;
+  const httpsPort = opts.httpsPort ?? 443;
+  const httpPort = opts.httpPort ?? 80;
   const addresses = opts.addresses ?? LOOPBACK;
-  // A servername unport would serve, so its edge presents the unport-CA cert
-  // rather than a bare default. The exact host does not matter — the edge
-  // presents the same CA for any .<tld> name.
-  const servername = `unport-conflict-probe.${opts.tld}`;
+  // A name unport would serve. On :443 the edge presents the unport-CA cert for
+  // any .<tld> host; on :80 it redirects that same host to https. The exact
+  // name does not matter, only that it is under the routed tld.
+  const host = `unport-conflict-probe.${opts.tld}`;
 
-  const results = await Promise.all(addresses.map((a) => probeTls(a, port, servername)));
-  return results.map(classify).filter((c): c is Conflict => c !== undefined);
+  const [tls, htp] = await Promise.all([
+    Promise.all(addresses.map((a) => probeTls(a, httpsPort, host).then(classify))),
+    Promise.all(addresses.map((a) => probeHttp(a, httpPort, host).then((r) => classifyHttp(r, host)))),
+  ]);
+
+  return [...tls, ...htp].filter((c): c is Conflict => c !== undefined);
 }

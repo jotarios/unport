@@ -149,10 +149,11 @@ export async function preflight(tld: string): Promise<Check[]> {
   // reported a clean install. A TLS handshake sees all of it: whatever answers
   // that is not unport's own CA is a foreign proxy competing for dev traffic.
   for (const c of await detectEdgeConflicts({ tld })) {
+    const at = c.address.includes(':') ? `[${c.address}]:${c.port}` : `${c.address}:${c.port}`;
     checks.push({
-      name: c.address.includes(':') ? 'proxy on [::1]' : `proxy on ${c.address}`,
+      name: `foreign proxy ${at}`,
       status: 'warn',
-      detail: `${c.who} is answering :${c.port}${c.issuer ? ` (CA: ${c.issuer})` : ''} — ${c.impact}`,
+      detail: `${c.who} is answering there${c.issuer ? ` (CA: ${c.issuer})` : ''} — ${c.impact}`,
       fix: c.fix,
     });
   }

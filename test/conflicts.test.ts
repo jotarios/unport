@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { classify, identify, OUR_CA_CN, type Responder } from '../src/core/conflicts.ts';
+import {
+  classify,
+  classifyHttp,
+  identify,
+  OUR_CA_CN,
+  type HttpResponder,
+  type Responder,
+} from '../src/core/conflicts.ts';
 
 describe('identify — naming a squatter from its CA', () => {
   it('recognises the proxies people actually run', () => {
@@ -10,8 +17,8 @@ describe('identify — naming a squatter from its CA', () => {
     assert.equal(identify('mkcert development CA'), 'an mkcert-based proxy');
   });
 
-  it('falls back to quoting the CA it could not place', () => {
-    assert.equal(identify('Acme Corp Proxy CA'), 'a proxy signing with "Acme Corp Proxy CA"');
+  it('falls back to quoting the signature it could not place', () => {
+    assert.equal(identify('Acme Corp Proxy CA'), 'a proxy identifying as "Acme Corp Proxy CA"');
   });
 
   it('handles a responder that presented no cert', () => {
@@ -56,5 +63,50 @@ describe('classify — deciding what is a conflict', () => {
     const v4 = classify({ address: '127.0.0.1', port: 443, reachable: true, issuer: 'portless Local CA' })!;
     assert.match(v4.impact, /127\.0\.0\.1:443/);
     assert.doesNotMatch(v4.impact, /\[/);
+  });
+});
+
+describe('classifyHttp — :80 has no cert, so behaviour is the fingerprint', () => {
+  const PROBE = 'unport-conflict-probe.test';
+  const ours = (extra: Partial<HttpResponder> = {}): HttpResponder => ({
+    address: '127.0.0.1', port: 80, reachable: true,
+    status: 301, location: `https://${PROBE}/`, ...extra,
+  });
+
+  it('treats unport’s own http→https redirect as ours', () => {
+    assert.equal(classifyHttp(ours(), PROBE), undefined);
+    assert.equal(classifyHttp(ours({ status: 308 }), PROBE), undefined);
+  });
+
+  it('says nothing when nothing is listening', () => {
+    assert.equal(classifyHttp({ address: '::1', port: 80, reachable: false }, PROBE), undefined);
+  });
+
+  it('flags a proxy that serves a page instead of redirecting', () => {
+    // A 200 on :80 means something is terminating there, not handing off to
+    // unport's https edge.
+    const c = classifyHttp({ address: '::1', port: 80, reachable: true, status: 200, server: 'nginx/1.27' }, PROBE);
+    assert.ok(c);
+    assert.equal(c.who, 'an nginx');
+    assert.equal(c.port, 80);
+  });
+
+  it('flags a redirect that points somewhere other than our host', () => {
+    // A 301 to a different host is a foreign proxy's redirect, not ours.
+    const c = classifyHttp(
+      { address: '127.0.0.1', port: 80, reachable: true, status: 301, location: 'https://login.example.com/' },
+      PROBE,
+    );
+    assert.ok(c);
+  });
+
+  it('uses the x-portless header when a foreign proxy also runs plaintext', () => {
+    const c = classifyHttp({ address: '::1', port: 80, reachable: true, status: 404, portless: true }, PROBE)!;
+    assert.equal(c.who, 'portless');
+  });
+
+  it('names Caddy from its Server header', () => {
+    const c = classifyHttp({ address: '::1', port: 80, reachable: true, status: 200, server: 'Caddy' }, PROBE)!;
+    assert.equal(c.who, 'Caddy');
   });
 });

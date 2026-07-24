@@ -483,6 +483,13 @@ stays generated rather than hand-maintained.
   it. This is the general form of the fix — it is not portless-specific, and it
   is the shape every future "unport looks broken but isn't" report should be
   triaged against.
+- **:80 has no cert, so behaviour is the fingerprint.** The same probe covers
+  the plaintext port, where there is nothing to sign: unport's edge redirects
+  every :80 request to `https://<same-host>`, so a permanent redirect to https
+  on the host the client asked for is the plaintext equivalent of presenting our
+  CA. Anything else answering :80 — a page, a 404, a redirect elsewhere — is
+  foreign, and its `Server` header (or an `x-portless`-style marker) usually
+  names it. Both ports, both families, one detector.
 
 ---
 
