@@ -1,0 +1,29 @@
+{
+  "name": "unport-cli",
+  "version": "0.0.0",
+  "description": "Run Docker Compose projects without publishing host ports",
+  "keywords": ["docker", "docker-compose", "proxy", "dns", "localhost", "devtools"],
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "unport": "./dist/cli.js"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "dev": "node src/cli.ts",
+    "test": "node --test 'test/**/*.test.ts'",
+    "prepublishOnly": "npm run build"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  }
+}
