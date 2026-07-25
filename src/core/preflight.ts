@@ -186,7 +186,7 @@ export async function preflight(tld: string): Promise<Check[]> {
         name: 'vpn',
         status: 'warn',
         detail: `${hijack[0]} appears in the resolver configuration`,
-        fix: 'corporate VPNs commonly override .test resolution; verify with `dig api.foo.test`',
+        fix: 'corporate VPNs commonly override .test resolution; verify with `dscacheutil -q host -a name api.foo.test`',
       });
     }
   } catch {

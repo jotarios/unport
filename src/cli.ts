@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { caCommand } from './commands/ca.ts';
 import { connectCommand } from './commands/connect.ts';
@@ -11,6 +12,13 @@ import { openCommand } from './commands/open.ts';
 import { urlCommand } from './commands/url.ts';
 import { planCommand } from './commands/plan.ts';
 import { bold, dim, red } from './util/fmt.ts';
+
+// Read from package.json so the version has a single source of truth. Resolves
+// to <root>/package.json from both src/cli.ts (dev) and dist/cli.js (built);
+// npm always ships package.json in the published tarball.
+const VERSION = (
+  JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }
+).version;
 
 const USAGE = `
 ${bold('unport')} — run Docker Compose projects without publishing host ports
@@ -86,7 +94,7 @@ export async function main(argv: string[]): Promise<number> {
   });
 
   if (values['version']) {
-    process.stdout.write('0.0.0\n');
+    process.stdout.write(`${VERSION}\n`);
     return 0;
   }
 

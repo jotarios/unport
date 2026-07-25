@@ -1,6 +1,6 @@
 {
   "name": "unport-cli",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Run Docker Compose projects without publishing host ports",
   "keywords": ["docker", "docker-compose", "proxy", "dns", "localhost", "devtools"],
   "license": "MIT",

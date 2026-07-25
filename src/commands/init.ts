@@ -9,6 +9,7 @@
  *      that and nothing else */
 
 import { execFile, spawn } from 'node:child_process';
+import { Resolver } from 'node:dns/promises';
 import { mkdir, rm } from 'node:fs/promises';
 import { createInterface } from 'node:readline/promises';
 import { promisify } from 'node:util';
@@ -211,18 +212,20 @@ export async function initCommand(opts: InitOptions): Promise<number> {
 
 async function verifyDns(tld: string): Promise<void> {
   const probe = `probe.unport.${tld}`;
+  // Query our own DNS server directly with the built-in resolver (c-ares), so
+  // the verify step never depends on `dig` being installed.
+  const resolver = new Resolver({ timeout: 2000, tries: 1 });
+  resolver.setServers([`127.0.0.1:${DNS_PORT}`]);
   try {
-    const { stdout } = await run('dig', [
-      '+short', '+time=2', '+tries=1', probe, '@127.0.0.1', '-p', String(DNS_PORT),
-    ]);
-    const answer = stdout.trim();
-    if (answer === '127.0.0.1') {
+    const answers = await resolver.resolve4(probe);
+    if (answers.includes('127.0.0.1')) {
       out(`  ${green('✓')} ${'dns'.padEnd(16)} ${dim(`${probe} → 127.0.0.1`)}`);
     } else {
-      out(`  ${red('✗')} ${'dns'.padEnd(16)} ${dim(`${probe} → "${answer || 'no answer'}"`)}`);
+      out(`  ${red('✗')} ${'dns'.padEnd(16)} ${dim(`${probe} → "${answers.join(', ') || 'no answer'}"`)}`);
     }
-  } catch {
-    out(`  ${yellow('!')} ${'dns'.padEnd(16)} ${dim('could not probe (dig not available)')}`);
+  } catch (err) {
+    const why = (err as NodeJS.ErrnoException).code ?? (err as Error).message;
+    out(`  ${red('✗')} ${'dns'.padEnd(16)} ${dim(`no answer from 127.0.0.1:${DNS_PORT} (${why})`)}`);
   }
 
   // The system resolver is a separate question from the DNS server working.
