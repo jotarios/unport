@@ -55,63 +55,137 @@ export interface InitOptions {
   force?: boolean;
 }
 
+/** Everything init reads before it changes anything: the preflight result and
+ *  the current state of the machine. All reads, no writes. */
+interface InitFacts {
+  p: ReturnType<typeof paths>;
+  checks: readonly Check[];
+  blocked: boolean;
+  resolver: string;
+  netExists: boolean;
+  haveCA: boolean;
+  existing: InstallState | undefined;
+}
+
+/** What init will actually do, decided once so the preview and the execute path
+ *  can never disagree. */
+interface InitPlan {
+  createNetwork: boolean;
+  /** keep the existing CA rather than regenerating it */
+  keepCA: boolean;
+  /** the CA is already in the trust store and unchanged — no sudo needed */
+  alreadyTrusted: boolean;
+  /** we will attempt to add the CA to the trust store */
+  willTrust: boolean;
+}
+
+/*  initCommand is an orchestrator: gather facts, decide the plan, show it, then
+ *  (unless --dry-run / declined) execute and verify.
+ *
+ *    gatherFacts ──▶ computeInitPlan ──▶ renderInitPlan   (preview)
+ *                          │
+ *                          ▼
+ *                    executeInstall ──▶ verifyInstall     (act, then confirm)
+ */
 export async function initCommand(opts: InitOptions): Promise<number> {
-  const p = paths();
-  const tld = opts.tld;
+  const facts = await gatherFacts(opts);
+  renderPreflight(facts, opts.tld);
 
-  out();
-  out(`${bold('unport init')} ${dim(`· tld .${tld}`)}`);
-  out();
-  out(bold('PREFLIGHT'));
-  const checks = await preflight(tld);
-  renderChecks(checks);
-
-  const blocked = checks.some((c) => c.status === 'fail');
-  if (blocked && !opts.dryRun) {
+  if (facts.blocked && !opts.dryRun) {
     out();
     out(`${red('cannot continue')} — resolve the ✗ items above and run again.`);
     return 1;
   }
-  if (blocked) {
+  if (facts.blocked) {
     out();
     out(`${yellow('note')} ${dim('preflight has failures; showing the plan anyway because this is a dry run')}`);
   }
 
-  // ---- everything that will change, stated before anything happens ----
-  const resolver = resolverFile(tld);
-  const netExists = await networkExists();
-  const haveCA = await caExists();
-  const existing = await readState();
-
-  out();
-  out(bold('THIS WILL'));
-  out(`  ${green('+')} create ${dim(p.root)}`);
-  if (!netExists) out(`  ${green('+')} create the docker network ${cyan(NETWORK)}`);
-  out(
-    haveCA && !opts.force
-      ? `  ${dim('·')} keep the existing CA at ${dim(p.caCert)}`
-      : `  ${green('+')} generate a local CA at ${dim(p.caCert)}`,
-  );
-  if (!opts.noTrust && !(haveCA && existing?.caTrusted && !opts.force)) {
-    out(`  ${yellow('!')} ${bold('trust that CA in your system keychain')} ${dim('(sudo)')}`);
-  }
-  out(`  ${green('+')} write ${dim(resolver)} ${dim('(sudo)')} → 127.0.0.1:${DNS_PORT}`);
-  out(`  ${green('+')} start 2 containers: ${dim('traefik (:80 :443), coredns (:' + DNS_PORT + ')')}`);
-  out();
-  out(dim(`  all of it reversible with \`unport uninstall\``));
+  const plan = computeInitPlan(facts, opts);
+  renderInitPlan(facts, plan, opts.tld);
 
   if (opts.dryRun) {
     out();
     out(dim('dry run — nothing was changed'));
     return 0;
   }
-
   if (!opts.yes && !(await confirm())) {
     out(dim('aborted'));
     return 1;
   }
 
-  // ---- execute ----
+  await executeInstall(opts, facts, plan);
+  await verifyInstall(opts.tld);
+  return 0;
+}
+
+async function gatherFacts(opts: InitOptions): Promise<InitFacts> {
+  const checks = await preflight(opts.tld);
+  return {
+    p: paths(),
+    checks,
+    blocked: checks.some((c) => c.status === 'fail'),
+    resolver: resolverFile(opts.tld),
+    netExists: await networkExists(),
+    haveCA: await caExists(),
+    existing: await readState(),
+  };
+}
+
+/** The decision core, kept pure so the tests can pin it. `keepCA === !freshCA`:
+ *  createCA(force) regenerates iff (force || !haveCA), and nothing touches the
+ *  CA between gatherFacts and the CA step, so the plan the preview shows is
+ *  exactly what execute does (core/ca.ts). */
+export function computeInitPlan(
+  facts: { netExists: boolean; haveCA: boolean; existing: { caTrusted?: boolean } | undefined },
+  opts: { force?: boolean; noTrust?: boolean },
+): InitPlan {
+  const keepCA = facts.haveCA && !opts.force;
+  const alreadyTrusted = keepCA && Boolean(facts.existing?.caTrusted);
+  return {
+    createNetwork: !facts.netExists,
+    keepCA,
+    alreadyTrusted,
+    willTrust: !opts.noTrust && !alreadyTrusted,
+  };
+}
+
+/** header + PREFLIGHT + the check list. */
+function renderPreflight(facts: InitFacts, tld: string): void {
+  out();
+  out(`${bold('unport init')} ${dim(`· tld .${tld}`)}`);
+  out();
+  out(bold('PREFLIGHT'));
+  renderChecks(facts.checks);
+}
+
+/** The THIS WILL preview: every change stated before anything happens. Pure
+ *  printing, driven entirely by the plan. */
+function renderInitPlan(facts: InitFacts, plan: InitPlan, tld: string): void {
+  const { p } = facts;
+  out();
+  out(bold('THIS WILL'));
+  out(`  ${green('+')} create ${dim(p.root)}`);
+  if (plan.createNetwork) out(`  ${green('+')} create the docker network ${cyan(NETWORK)}`);
+  out(
+    plan.keepCA
+      ? `  ${dim('·')} keep the existing CA at ${dim(p.caCert)}`
+      : `  ${green('+')} generate a local CA at ${dim(p.caCert)}`,
+  );
+  if (plan.willTrust) {
+    out(`  ${yellow('!')} ${bold('trust that CA in your system keychain')} ${dim('(sudo)')}`);
+  }
+  out(`  ${green('+')} write ${dim(facts.resolver)} ${dim('(sudo)')} → 127.0.0.1:${DNS_PORT}`);
+  out(`  ${green('+')} start 2 containers: ${dim('traefik (:80 :443), coredns (:' + DNS_PORT + ')')}`);
+  out();
+  out(dim(`  all of it reversible with \`unport uninstall\``));
+}
+
+/** Do everything the preview promised, recording each change in the state that
+ *  `uninstall` reads back. Driven by the same plan the preview showed. */
+async function executeInstall(opts: InitOptions, facts: InitFacts, plan: InitPlan): Promise<InstallState> {
+  const { p, resolver } = facts;
+  const tld = opts.tld;
   const state: InstallState = {
     ...EMPTY,
     tld,
@@ -127,19 +201,18 @@ export async function initCommand(opts: InitOptions): Promise<number> {
     await mkdir(p.dynamic, { recursive: true });
   });
 
-  if (!netExists) {
+  if (plan.createNetwork) {
     await step(`creating network ${NETWORK}`, async () => {
       await createNetwork();
       state.networks.push(NETWORK);
     });
   }
 
-  let freshCA = false;
   await step('local CA', async () => {
-    freshCA = await createCA(opts.force);
+    await createCA(opts.force);
     state.files.push(p.caCert, p.caKey);
   });
-  if (!freshCA) {
+  if (plan.keepCA) {
     out(`      ${dim('kept the existing CA — regenerating would invalidate every minted certificate (--force)')}`);
   }
 
@@ -153,12 +226,9 @@ export async function initCommand(opts: InitOptions): Promise<number> {
 
   // Re-running init must not re-prompt for sudo when the CA is unchanged and
   // already trusted — an idempotent command should be quiet the second time.
-  const prior = existing;
-  const alreadyTrusted = Boolean(prior?.caTrusted) && !freshCA;
-
   if (opts.noTrust) {
     out(`  ${dim('·')} skipping the system trust store ${dim('(--no-trust)')}`);
-  } else if (alreadyTrusted) {
+  } else if (plan.alreadyTrusted) {
     state.caTrusted = true;
     out(`  ${green('✓')} CA already trusted ${dim('(unchanged)')}`);
   } else {
@@ -183,7 +253,7 @@ export async function initCommand(opts: InitOptions): Promise<number> {
     state.resolver = resolver;
     out(`  ${green('✓')} resolver installed`);
   } catch {
-    if (prior?.resolver) state.resolver = prior.resolver;
+    if (facts.existing?.resolver) state.resolver = facts.existing.resolver;
     out(`  ${yellow('!')} could not write ${resolver}. Run manually:`);
     out(`      ${dim(`sudo sh -c "mkdir -p /etc/resolver && printf 'nameserver 127.0.0.1\\nport ${DNS_PORT}\\n' > ${resolver}"`)}`);
   }
@@ -193,8 +263,11 @@ export async function initCommand(opts: InitOptions): Promise<number> {
   });
 
   await writeState(state);
+  return state;
+}
 
-  // ---- verify, rather than assume ----
+/** Confirm the edge came up and DNS answers, rather than assuming it did. */
+async function verifyInstall(tld: string): Promise<void> {
   out();
   out(bold('VERIFY'));
   const containers = await edgeStatus();
@@ -207,7 +280,6 @@ export async function initCommand(opts: InitOptions): Promise<number> {
   out();
   out(`  ${dim('next:')} cd your-project && unport link && docker compose up -d`);
   out();
-  return 0;
 }
 
 async function verifyDns(tld: string): Promise<void> {
