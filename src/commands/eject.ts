@@ -17,12 +17,14 @@ import { access, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { resolveProject } from '../compose/resolve.ts';
 import { readEnvVar, resolveLabel } from '../core/label.ts';
-import { buildOverride } from '../core/override.ts';
+import { buildOverride, OVERRIDE_FILE } from '../core/override.ts';
 import { buildPlan } from '../core/plan.ts';
 import { isHostPortFree } from '../core/ports.ts';
 import { selfAwareProbe } from '../core/routes.ts';
 import { bold, cyan, dim, green, red, yellow } from '../util/fmt.ts';
-import { baseComposeFiles, clearLinkState, OVERRIDE_FILE } from './link.ts';
+import { err, out } from '../util/io.ts';
+import { baseComposeFiles } from './compose-files.ts';
+import { clearLinkState } from './link.ts';
 
 /** A plain, non-hidden name the developer commits. Deliberately NOT a compose
  *  magic name (`compose.override.yml`): eject prints an explicit `-f` command
@@ -68,8 +70,6 @@ export function ejectHeader(args: { project: string; label: string; command: str
 }
 
 export async function ejectCommand(opts: EjectOptions): Promise<number> {
-  const out = (s = ''): void => void process.stdout.write(`${s}\n`);
-  const err = (s = ''): void => void process.stderr.write(`${s}\n`);
   const outFile = opts.out ?? EJECT_FILE;
   const outPath = path.join(opts.dir, outFile);
 

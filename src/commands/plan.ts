@@ -2,7 +2,8 @@
  *  First command anyone should run on an existing repo (DESIGN.md §5). */
 
 import { listProfiles, resolveProject } from '../compose/resolve.ts';
-import { baseComposeFiles, overrideProbe } from './link.ts';
+import { overrideProbe } from '../core/override.ts';
+import { baseComposeFiles } from './compose-files.ts';
 import { detectDrift } from '../core/context.ts';
 import { describe, type Drift } from '../core/drift.ts';
 import { isHostPortFree } from '../core/ports.ts';
@@ -10,6 +11,7 @@ import { selfAwareProbe } from '../core/routes.ts';
 import { readEnvVar, resolveLabel } from '../core/label.ts';
 import { buildPlan, type Plan } from '../core/plan.ts';
 import { bold, cyan, dim, green, pad, red, yellow } from '../util/fmt.ts';
+import { out } from '../util/io.ts';
 
 export interface PlanCommandOptions {
   dir: string;
@@ -76,8 +78,6 @@ export async function planCommand(opts: PlanCommandOptions): Promise<number> {
 }
 
 function render(plan: Plan, serviceCount: number, labelSource: string, drift: readonly Drift[]): void {
-  const out = (s = '') => process.stdout.write(`${s}\n`);
-
   out();
   out(`${bold('unport plan')} · ${cyan(plan.label)}`);
   const via = plan.label === plan.project ? '' : `   label from ${labelSource} (project: ${plan.project})`;

@@ -7,7 +7,11 @@
  *
  *  Unport is a generator, not a replacement for the compose CLI. That survives
  *  shell aliases, Makefiles, CI scripts, IDE integrations and teammates who
- *  have never installed unport. */
+ *  have never installed unport.
+ *
+ *  Compose-file discovery and the `.env` wiring live in ./compose-files.ts; the
+ *  override file's identity read-back lives in core/override.ts. This module is
+ *  just the two commands. */
 
 import { access, readFile, unlink as rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -16,57 +20,16 @@ import type { ComposeProject } from '../compose/types.ts';
 import { mintCert } from '../core/ca.ts';
 import { readEnvVar, removeEnvVar, resolveLabel, upsertEnvVar } from '../core/label.ts';
 import { paths } from '../core/paths.ts';
-import { buildOverride, type OverrideResult } from '../core/override.ts';
+import { buildOverride, OVERRIDE_FILE, type OverrideResult } from '../core/override.ts';
 import { buildPlan, type Plan } from '../core/plan.ts';
 import { isHostPortFree } from '../core/ports.ts';
 import { selfAwareProbe } from '../core/routes.ts';
 import { bold, cyan, dim, green, red, yellow } from '../util/fmt.ts';
-
-export const OVERRIDE_FILE = '.unport.override.yml';
-
-const PRIMARY_FILES = ['compose.yaml', 'compose.yml', 'docker-compose.yaml', 'docker-compose.yml'];
-const OVERRIDE_SIBLINGS = [
-  'compose.override.yaml', 'compose.override.yml',
-  'docker-compose.override.yaml', 'docker-compose.override.yml',
-];
+import { out } from '../util/io.ts';
+import { baseComposeFiles, detectComposeFiles, planEnvUpdate, stripFromEnv } from './compose-files.ts';
 
 const exists = async (p: string): Promise<boolean> =>
   access(p).then(() => true).catch(() => false);
-
-/** Mirror compose's own file discovery so COMPOSE_FILE lists what it would
- *  have loaded anyway, plus ours. */
-export async function detectComposeFiles(dir: string): Promise<string[]> {
-  const found: string[] = [];
-  for (const f of PRIMARY_FILES) {
-    if (await exists(path.join(dir, f))) {
-      found.push(f);
-      break;
-    }
-  }
-  for (const f of OVERRIDE_SIBLINGS) {
-    if (await exists(path.join(dir, f))) {
-      found.push(f);
-      break;
-    }
-  }
-  return found;
-}
-
-/** The compose files the project would use WITHOUT unport.
- *
- *  `.env` sets COMPOSE_FILE to include our override, so a plain resolve feeds
- *  unport its own output: routed services already have `ports: !reset null`, so
- *  they look like unpublished internal services and get dropped. Re-linking
- *  would erode the routing a little more each time. */
-export async function baseComposeFiles(dir: string, explicit?: string[]): Promise<string[]> {
-  if (explicit?.length) return explicit;
-  const configured = await readEnvVar(dir, 'COMPOSE_FILE');
-  if (configured) {
-    const parts = configured.split(':').filter((f) => f && f !== OVERRIDE_FILE);
-    if (parts.length > 0) return parts;
-  }
-  return detectComposeFiles(dir);
-}
 
 export interface LinkOptions {
   dir: string;
@@ -79,8 +42,6 @@ export interface LinkOptions {
 }
 
 export async function linkCommand(opts: LinkOptions): Promise<number> {
-  const out = (s = '') => process.stdout.write(`${s}\n`);
-
   const baseFiles = await baseComposeFiles(opts.dir, opts.files);
   const resolveOpts: Parameters<typeof resolveProject>[0] = {
     dir: opts.dir,
@@ -226,40 +187,6 @@ export async function writeLink(args: {
   };
 }
 
-/** The identity the override on disk was generated for.
- *
- *  Compose derives the project name from the directory, so renaming a folder
- *  silently changes it — and every container started before the rename becomes
- *  unreachable by name. The override records the name it was written for, and
- *  unlike the `working_dir` label Docker stamps on containers, it moves with
- *  the directory. It is the only thing that survives the rename on both sides. */
-export async function overrideIdentity(
-  dir: string,
-): Promise<{ project: string; label: string } | undefined> {
-  let body: string;
-  try {
-    body = await readFile(path.join(dir, OVERRIDE_FILE), 'utf8');
-  } catch {
-    return undefined;
-  }
-  // Prefer the emitted labels over the header comment: they are values the tool
-  // actually depends on, so they cannot drift into being decorative. The
-  // emitter quotes label values, the header does not — unquote either.
-  const read = (label: RegExp, header: RegExp): string | undefined => {
-    const raw = label.exec(body)?.[1] ?? header.exec(body)?.[1];
-    return raw?.replace(/^"|"$/g, '');
-  };
-
-  const project = read(/^\s*unport\.project:\s*(\S+)\s*$/m, /^# project:\s*(\S+)/m);
-  if (!project) return undefined;
-  const label = read(/^\s*unport\.label:\s*(\S+)\s*$/m, /^# project:\s*\S+\s+label:\s*(\S+)/m);
-  return { project, label: label ?? project };
-}
-
-/** Handed to the read-only commands so they can detect drift without importing
- *  the commands layer (§4.11). */
-export const overrideProbe = { file: OVERRIDE_FILE, identity: overrideIdentity };
-
 /** The address table. */
 export function addressLines(plan: Plan): string[] {
   const lines: string[] = [];
@@ -322,7 +249,6 @@ export async function clearLinkState(dir: string): Promise<ClearedLink> {
 }
 
 export async function unlinkCommand(opts: { dir: string }): Promise<number> {
-  const out = (s = '') => process.stdout.write(`${s}\n`);
   const cleared = await clearLinkState(opts.dir);
   let changed = 0;
 
@@ -340,58 +266,4 @@ export async function unlinkCommand(opts: { dir: string }): Promise<number> {
 
   out(changed === 0 ? dim('  nothing to unlink') : `\n  ${dim('`docker compose up` is back to its original behaviour')}`);
   return 0;
-}
-
-interface EnvUpdate {
-  action: 'create' | 'update' | 'none';
-  content: string;
-  value: string;
-  line: string;
-}
-
-async function planEnvUpdate(envPath: string, composeFiles: string[]): Promise<EnvUpdate> {
-  const desired = [...composeFiles, OVERRIDE_FILE];
-  const value = desired.join(':');
-  const line = `COMPOSE_FILE=${value}`;
-
-  if (!(await exists(envPath))) {
-    return { action: 'create', content: `${line}\n`, value, line };
-  }
-
-  const body = await readFile(envPath, 'utf8');
-  const lines = body.split('\n');
-  const idx = lines.findIndex((l) => /^\s*COMPOSE_FILE\s*=/.test(l));
-
-  if (idx === -1) {
-    const sep = body.endsWith('\n') || body.length === 0 ? '' : '\n';
-    return { action: 'update', content: `${body}${sep}${line}\n`, value, line };
-  }
-
-  const current = lines[idx]!.split('=').slice(1).join('=').trim();
-  const parts = current.split(':').filter(Boolean);
-  if (parts.includes(OVERRIDE_FILE)) {
-    return { action: 'none', content: body, value: current, line: lines[idx]! };
-  }
-
-  // Preserve whatever the project already configured; append ours last so it
-  // wins on merge.
-  const merged = [...parts, OVERRIDE_FILE].join(':');
-  lines[idx] = `COMPOSE_FILE=${merged}`;
-  return { action: 'update', content: lines.join('\n'), value: merged, line: lines[idx]! };
-}
-
-export function stripFromEnv(body: string, discovered: readonly string[] = []): string {
-  const lines = body.split('\n');
-  const idx = lines.findIndex((l) => /^\s*COMPOSE_FILE\s*=/.test(l));
-  if (idx === -1) return body;
-
-  const value = lines[idx]!.split('=').slice(1).join('=').trim();
-  const parts = value.split(':').filter((p) => p && p !== OVERRIDE_FILE);
-
-  const redundant =
-    parts.length === discovered.length && parts.every((p, i) => p === discovered[i]);
-
-  if (parts.length === 0 || redundant) lines.splice(idx, 1);
-  else lines[idx] = `COMPOSE_FILE=${parts.join(':')}`;
-  return lines.join('\n');
 }

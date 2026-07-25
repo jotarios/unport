@@ -16,10 +16,11 @@ import { edgeStatus } from '../core/edge.ts';
 import { liveServices } from '../core/routes.ts';
 import { readState } from '../core/state.ts';
 import { cyan, dim, green, red, yellow } from '../util/fmt.ts';
-import { baseComposeFiles, overrideProbe } from './link.ts';
+import { err } from '../util/io.ts';
+import { overrideProbe } from '../core/override.ts';
+import { baseComposeFiles } from './compose-files.ts';
 
 const run = promisify(execFile);
-const err = (s: string) => process.stderr.write(`${s}\n`);
 
 export interface OpenOptions {
   dir: string;

@@ -15,7 +15,9 @@ import { driftLines } from '../core/drift.ts';
 import type { Plan, Route } from '../core/plan.ts';
 import { liveServices } from '../core/routes.ts';
 import { dim, red } from '../util/fmt.ts';
-import { baseComposeFiles, overrideProbe } from './link.ts';
+import { emit, err } from '../util/io.ts';
+import { overrideProbe } from '../core/override.ts';
+import { baseComposeFiles } from './compose-files.ts';
 
 export interface UrlOptions {
   dir: string;
@@ -27,9 +29,6 @@ export interface UrlOptions {
   files?: string[];
   profiles?: string[];
 }
-
-const err = (s: string) => process.stderr.write(`${s}\n`);
-const emit = (s: string) => process.stdout.write(`${s}\n`);
 
 export async function urlCommand(opts: UrlOptions): Promise<number> {
   return opts.target?.includes('/')

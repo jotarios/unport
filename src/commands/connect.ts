@@ -24,11 +24,11 @@ import { driftLines } from '../core/drift.ts';
 import type { Plan } from '../core/plan.ts';
 import { liveServices } from '../core/routes.ts';
 import { cyan, dim, green, red } from '../util/fmt.ts';
-import { baseComposeFiles, overrideProbe } from './link.ts';
+import { emit, err } from '../util/io.ts';
+import { overrideProbe } from '../core/override.ts';
+import { baseComposeFiles } from './compose-files.ts';
 
 const run = promisify(execFile);
-const err = (s: string): void => void process.stderr.write(`${s}\n`);
-const emit = (s: string): void => void process.stdout.write(`${s}\n`);
 
 export interface ConnectOptions {
   dir: string;

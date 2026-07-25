@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { ComposeProject } from '../src/compose/types.ts';
-import { stripFromEnv } from '../src/commands/link.ts';
+import { stripFromEnv } from '../src/commands/compose-files.ts';
 import { buildOverride } from '../src/core/override.ts';
 import { buildPlan } from '../src/core/plan.ts';
 import { override, RESET, toYaml } from '../src/core/yaml.ts';

@@ -7,6 +7,7 @@
 import { edgeStatus } from '../core/edge.ts';
 import { findCollisions, liveServices, type LiveService } from '../core/routes.ts';
 import { bold, cyan, dim, green, pad, red, yellow } from '../util/fmt.ts';
+import { out } from '../util/io.ts';
 
 export interface LsOptions {
   json?: boolean;
@@ -15,7 +16,6 @@ export interface LsOptions {
 }
 
 export async function lsCommand(opts: LsOptions): Promise<number> {
-  const out = (s = '') => process.stdout.write(`${s}\n`);
   const all = await liveServices();
   const services = opts.all ? all : all.filter((s) => s.state === 'running');
   const collisions = findCollisions(all);

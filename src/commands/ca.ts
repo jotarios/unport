@@ -13,8 +13,7 @@ import { trustStep, untrustStep } from '../core/ca.ts';
 import { paths } from '../core/paths.ts';
 import { readState, writeState } from '../core/state.ts';
 import { dim, green, red, yellow } from '../util/fmt.ts';
-
-const err = (s: string) => process.stderr.write(`${s}\n`);
+import { err } from '../util/io.ts';
 
 const runInteractive = (cmd: string, args: string[]): Promise<void> =>
   new Promise((resolve, reject) => {

@@ -21,9 +21,9 @@ import { DNS_PORT, NETWORK, paths, resolverFile } from '../core/paths.ts';
 import { preflight, type Check } from '../core/preflight.ts';
 import { readState, writeState, EMPTY, type InstallState } from '../core/state.ts';
 import { bold, cyan, dim, green, red, yellow } from '../util/fmt.ts';
+import { out } from '../util/io.ts';
 
 const run = promisify(execFile);
-const out = (s = '') => process.stdout.write(`${s}\n`);
 
 /** Run a command with the terminal attached, so sudo can prompt normally. */
 function runInteractive(cmd: string, args: string[]): Promise<void> {

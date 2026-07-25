@@ -10,7 +10,9 @@ import { projectContext } from '../core/context.ts';
 import { driftLines } from '../core/drift.ts';
 import { buildEnv, formatEnv, type EnvFormat, type EnvVar } from '../core/env.ts';
 import { dim, red, yellow } from '../util/fmt.ts';
-import { baseComposeFiles, overrideProbe } from './link.ts';
+import { err } from '../util/io.ts';
+import { overrideProbe } from '../core/override.ts';
+import { baseComposeFiles } from './compose-files.ts';
 
 export interface EnvCommandOptions {
   dir: string;
@@ -22,8 +24,6 @@ export interface EnvCommandOptions {
 }
 
 export async function envCommand(opts: EnvCommandOptions): Promise<number> {
-  const err = (s: string) => process.stderr.write(`${s}\n`);
-
   const { project, plan, drift } = await projectContext(
     { dir: opts.dir, tld: opts.tld, files: opts.files, profiles: opts.profiles },
     baseComposeFiles,

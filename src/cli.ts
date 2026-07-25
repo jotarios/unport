@@ -104,7 +104,15 @@ export async function main(argv: string[]): Promise<number> {
     return cmd ? 0 : 1;
   }
 
+  // Parsed once, then handed to each command. Required fields (dir, tld, format)
+  // go directly; optionals use the `...(x ? { x } : {})` spread so a key the user
+  // didn't set is simply absent — the idiom used throughout core/. `|| undefined`
+  // collapses an empty --name to absent.
   const tld = (values['tld'] as string | undefined) ?? 'test';
+  const dir = (values['dir'] as string | undefined) ?? process.cwd();
+  const files = values['file'] as string[] | undefined;
+  const profiles = values['profile'] as string[] | undefined;
+  const name = (values['name'] as string | undefined) || undefined;
 
   switch (cmd) {
     case 'init':
@@ -129,13 +137,13 @@ export async function main(argv: string[]): Promise<number> {
         return 1;
       }
       return urlCommand({
-        dir: (values['dir'] as string | undefined) ?? process.cwd(),
+        dir,
         tld,
         ...(positionals[1] ? { target: positionals[1] } : {}),
         ...(port !== undefined ? { port } : {}),
         ...(values['all'] ? { all: true } : {}),
-        ...(values['file'] ? { files: values['file'] as string[] } : {}),
-        ...(values['profile'] ? { profiles: values['profile'] as string[] } : {}),
+        ...(files ? { files } : {}),
+        ...(profiles ? { profiles } : {}),
       });
     }
     case 'env': {
@@ -145,23 +153,24 @@ export async function main(argv: string[]): Promise<number> {
         return 1;
       }
       return envCommand({
-        dir: (values['dir'] as string | undefined) ?? process.cwd(),
+        dir,
         tld,
+        // The guard above narrows `f` to the EnvFormat union; no cast needed.
         format: f,
         ...(positionals[1] ? { service: positionals[1] } : {}),
-        ...(values['file'] ? { files: values['file'] as string[] } : {}),
-        ...(values['profile'] ? { profiles: values['profile'] as string[] } : {}),
+        ...(files ? { files } : {}),
+        ...(profiles ? { profiles } : {}),
       });
     }
     case 'open':
       return openCommand({
-        dir: (values['dir'] as string | undefined) ?? process.cwd(),
+        dir,
         tld,
         ...(positionals[1] ? { target: positionals[1] } : {}),
         ...(values['print'] ? { print: true } : {}),
         ...(values['force'] ? { force: true } : {}),
-        ...(values['file'] ? { files: values['file'] as string[] } : {}),
-        ...(values['profile'] ? { profiles: values['profile'] as string[] } : {}),
+        ...(files ? { files } : {}),
+        ...(profiles ? { profiles } : {}),
       });
     case 'connect': {
       const port = values['port'] ? Number(values['port']) : undefined;
@@ -170,12 +179,12 @@ export async function main(argv: string[]): Promise<number> {
         return 1;
       }
       return connectCommand({
-        dir: (values['dir'] as string | undefined) ?? process.cwd(),
+        dir,
         tld,
         ...(positionals[1] ? { target: positionals[1] } : {}),
         ...(port !== undefined ? { port } : {}),
-        ...(values['file'] ? { files: values['file'] as string[] } : {}),
-        ...(values['profile'] ? { profiles: values['profile'] as string[] } : {}),
+        ...(files ? { files } : {}),
+        ...(profiles ? { profiles } : {}),
       });
     }
     case 'ca':
@@ -192,34 +201,34 @@ export async function main(argv: string[]): Promise<number> {
     }
     case 'link':
       return linkCommand({
-        dir: (values['dir'] as string | undefined) ?? process.cwd(),
-        tld: (values['tld'] as string | undefined) ?? 'test',
-        ...(values['name'] ? { name: values['name'] as string } : {}),
-        ...(values['file'] ? { files: values['file'] as string[] } : {}),
-        ...(values['profile'] ? { profiles: values['profile'] as string[] } : {}),
+        dir,
+        tld,
+        ...(name ? { name } : {}),
+        ...(files ? { files } : {}),
+        ...(profiles ? { profiles } : {}),
         ...(values['dry-run'] ? { dryRun: true } : {}),
         ...(values['force'] ? { force: true } : {}),
       });
     case 'unlink':
-      return unlinkCommand({ dir: (values['dir'] as string | undefined) ?? process.cwd() });
+      return unlinkCommand({ dir });
     case 'eject':
       return ejectCommand({
-        dir: (values['dir'] as string | undefined) ?? process.cwd(),
+        dir,
         tld,
-        ...(values['name'] ? { name: values['name'] as string } : {}),
+        ...(name ? { name } : {}),
         ...(values['out'] ? { out: values['out'] as string } : {}),
-        ...(values['file'] ? { files: values['file'] as string[] } : {}),
-        ...(values['profile'] ? { profiles: values['profile'] as string[] } : {}),
+        ...(files ? { files } : {}),
+        ...(profiles ? { profiles } : {}),
         ...(values['dry-run'] ? { dryRun: true } : {}),
         ...(values['force'] ? { force: true } : {}),
       });
     case 'plan':
       return planCommand({
-        dir: (values['dir'] as string | undefined) ?? process.cwd(),
-        tld: (values['tld'] as string | undefined) ?? 'test',
-        ...(values['name'] ? { name: values['name'] as string } : {}),
-        ...(values['file'] ? { files: values['file'] as string[] } : {}),
-        ...(values['profile'] ? { profiles: values['profile'] as string[] } : {}),
+        dir,
+        tld,
+        ...(name ? { name } : {}),
+        ...(files ? { files } : {}),
+        ...(profiles ? { profiles } : {}),
         ...(values['json'] ? { json: true } : {}),
         ...(values['no-cache'] ? { noCache: true } : {}),
       });

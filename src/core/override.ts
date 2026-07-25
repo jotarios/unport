@@ -12,11 +12,18 @@
  *  breaks silently. So `default` is written back explicitly whenever the
  *  original service did not name its own networks. */
 
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import type { ComposeProject } from '../compose/types.ts';
 import type { Plan } from './plan.ts';
 import { override, RESET, tagged, toYaml } from './yaml.ts';
 
 export const NETWORK = 'unport';
+
+/** The hidden override file `link` writes and `unlink` / `eject` remove. It is
+ *  owned here, next to the emitter that writes it, so the read-back below stays
+ *  in lockstep with the format `buildOverride` produces. */
+export const OVERRIDE_FILE = '.unport.override.yml';
 
 export interface OverrideOptions {
   plan: Plan;
@@ -179,6 +186,41 @@ function collectEnvRewrite(
     out.push({ service, key: k, from: v, to: v.replaceAll(`:${from}`, `:${to}`) });
   }
 }
+
+/** The identity the override on disk was generated for — the read-back partner
+ *  of buildOverride's emitted `unport.project` / `unport.label`.
+ *
+ *  Compose derives the project name from the directory, so renaming a folder
+ *  silently changes it — and every container started before the rename becomes
+ *  unreachable by name. The override records the name it was written for, and
+ *  unlike the `working_dir` label Docker stamps on containers, it moves with
+ *  the directory. It is the only thing that survives the rename on both sides. */
+export async function overrideIdentity(
+  dir: string,
+): Promise<{ project: string; label: string } | undefined> {
+  let body: string;
+  try {
+    body = await readFile(path.join(dir, OVERRIDE_FILE), 'utf8');
+  } catch {
+    return undefined;
+  }
+  // Prefer the emitted labels over the header comment: they are values the tool
+  // actually depends on, so they cannot drift into being decorative. The
+  // emitter quotes label values, the header does not — unquote either.
+  const read = (label: RegExp, header: RegExp): string | undefined => {
+    const raw = label.exec(body)?.[1] ?? header.exec(body)?.[1];
+    return raw?.replace(/^"|"$/g, '');
+  };
+
+  const project = read(/^\s*unport\.project:\s*(\S+)\s*$/m, /^# project:\s*(\S+)/m);
+  if (!project) return undefined;
+  const label = read(/^\s*unport\.label:\s*(\S+)\s*$/m, /^# project:\s*\S+\s+label:\s*(\S+)/m);
+  return { project, label: label ?? project };
+}
+
+/** Handed to the read-only commands so they can detect drift without importing
+ *  the commands layer (§4.11). */
+export const overrideProbe = { file: OVERRIDE_FILE, identity: overrideIdentity };
 
 /** Re-export so callers can build documents without importing the emitter. */
 export { tagged, toYaml };
