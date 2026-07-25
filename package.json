@@ -31,7 +31,8 @@
     "typecheck": "tsc --noEmit",
     "dev": "node src/cli.ts",
     "test": "node --test 'test/**/*.test.ts'",
-    "prepublishOnly": "npm run build"
+    "prepack": "npm run build",
+    "prepublishOnly": "npm run typecheck && npm test"
   },
   "devDependencies": {
     "@types/node": "^24.13.3",
