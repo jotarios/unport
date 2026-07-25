@@ -1,8 +1,18 @@
 {
   "name": "unport-cli",
-  "version": "0.1.1",
+  "version": "0.1.0",
   "description": "Run Docker Compose projects without publishing host ports",
-  "keywords": ["docker", "docker-compose", "traefik", "proxy", "dns", "https", "hostnames", "localhost", "devtools"],
+  "keywords": [
+    "docker",
+    "docker-compose",
+    "traefik",
+    "proxy",
+    "dns",
+    "https",
+    "hostnames",
+    "localhost",
+    "devtools"
+  ],
   "homepage": "https://github.com/jotarios/unport#readme",
   "bugs": {
     "url": "https://github.com/jotarios/unport/issues"
@@ -15,13 +25,18 @@
   "license": "MIT",
   "type": "module",
   "bin": {
-    "unport": "./dist/cli.js"
+    "unport": "dist/cli.js"
   },
   "engines": {
     "node": ">=24"
   },
-  "os": ["darwin", "linux"],
-  "files": ["dist"],
+  "os": [
+    "darwin",
+    "linux"
+  ],
+  "files": [
+    "dist"
+  ],
   "publishConfig": {
     "access": "public"
   },
