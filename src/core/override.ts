@@ -14,8 +14,8 @@
 
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { ComposeProject } from '../compose/types.ts';
-import type { Plan } from './plan.ts';
+import type { ComposeProject, ComposeService } from '../compose/types.ts';
+import type { HttpRoute, Plan, TcpRoute } from './plan.ts';
 import { override, RESET, tagged, toYaml } from './yaml.ts';
 
 export const NETWORK = 'unport';
@@ -64,47 +64,20 @@ export function buildOverride(opts: OverrideOptions): OverrideResult {
     const keep: string[] = [];
     let needsNetwork = false;
     const labels: Record<string, string> = {};
+    // Multiple web ports on one service each need their own router id.
+    const multiHttp = routes.filter((r) => r.kind === 'http').length > 1;
 
     for (const r of routes) {
       switch (r.kind) {
         case 'http': {
           needsNetwork = true;
-          const id = routerId(plan.label, r.service, byService.get(name)!.filter((x) => x.kind === 'http').length > 1 ? r.containerPort : undefined);
-          Object.assign(labels, {
-            'unport.enable': 'true',
-            'unport.project': plan.project,
-            'unport.label': plan.label,
-            'unport.service': r.service,
-            [`unport.host.${id}`]: r.host,
-            [`unport.port.${id}`]: String(r.containerPort),
-            'traefik.enable': 'true',
-            'traefik.docker.network': network,
-            [`traefik.http.routers.${id}.rule`]: `Host(\`${r.host}\`)`,
-            [`traefik.http.routers.${id}.entrypoints`]: 'websecure',
-            [`traefik.http.routers.${id}.tls`]: 'true',
-            [`traefik.http.services.${id}.loadbalancer.server.port`]: String(r.containerPort),
-          });
-          // Dev servers reject the `.test` Host (§4.12). passHostHeader:false
-          // makes Traefik forward the backend's own IP instead, which they
-          // trust, so the hostname works with no edit to the project's config.
-          if (r.hostGuard) {
-            labels[`traefik.http.services.${id}.loadbalancer.passhostheader`] = 'false';
-          }
+          const id = routerId(plan.label, r.service, multiHttp ? r.containerPort : undefined);
+          Object.assign(labels, httpLabels(id, r, plan, network));
           break;
         }
         case 'tcp':
           keep.push(`${bind}:${r.alloc.port}:${r.containerPort}`);
-          // TCP services need no Traefik labels, but they still need unport's
-          // own bookkeeping or `unport ls` cannot see them: Docker labels are
-          // the source of truth for what is actually running (§4.8).
-          Object.assign(labels, {
-            'unport.enable': 'true',
-            'unport.project': plan.project,
-            'unport.label': plan.label,
-            'unport.service': r.service,
-            [`unport.tcp.${r.containerPort}`]: `${bind}:${r.alloc.port}`,
-            [`unport.wire.${r.containerPort}`]: r.wire,
-          });
+          Object.assign(labels, tcpLabels(r, plan, bind));
           if (r.alloc.reason === 'collision-hashed' && r.alloc.displaced !== undefined) {
             collectEnvRewrite(name, svc.environment, r.alloc.displaced, r.alloc.port, envRewrites);
           }
@@ -120,22 +93,7 @@ export function buildOverride(opts: OverrideOptions): OverrideResult {
 
     const entry: Record<string, unknown> = {};
     entry['ports'] = keep.length === 0 ? RESET : override(keep);
-
-    if (needsNetwork) {
-      // Decide from the RESOLVED network set, not from whether the original file
-      // declared one. `docker compose config` injects `default` into every
-      // service that did not name its own networks, but our override merges
-      // against the ORIGINAL file — where that key is absent. Trusting the
-      // resolved shape here and emitting nothing would drop the service off
-      // `default` and silently break every internal DNS name.
-      // Other networks need no restatement: compose merges the maps.
-      const resolved = svc.networks;
-      const names = Array.isArray(resolved) ? resolved : Object.keys(resolved ?? {});
-      entry['networks'] = names.includes('default')
-        ? { default: null, [network]: null }
-        : { [network]: null };
-    }
-
+    if (needsNetwork) entry['networks'] = resolveNetworks(svc, network);
     if (Object.keys(labels).length > 0) entry['labels'] = labels;
 
     const rewrites = envRewrites.filter((e) => e.service === name);
@@ -167,6 +125,60 @@ export function buildOverride(opts: OverrideOptions): OverrideResult {
 function routerId(project: string, service: string, port?: number): string {
   const base = `${project}-${service}`.replace(/[^a-zA-Z0-9-]/g, '-');
   return port === undefined ? base : `${base}-${port}`;
+}
+
+/** Traefik + unport bookkeeping labels for one HTTP route. `id` disambiguates a
+ *  service's multiple web ports; a §4.12 dev-server guard flips passHostHeader
+ *  off so Traefik forwards the backend's own IP — a host the dev server trusts —
+ *  instead of the `.test` name, so the hostname works with no edit to its config. */
+function httpLabels(id: string, r: HttpRoute, plan: Plan, network: string): Record<string, string> {
+  const labels: Record<string, string> = {
+    'unport.enable': 'true',
+    'unport.project': plan.project,
+    'unport.label': plan.label,
+    'unport.service': r.service,
+    [`unport.host.${id}`]: r.host,
+    [`unport.port.${id}`]: String(r.containerPort),
+    'traefik.enable': 'true',
+    'traefik.docker.network': network,
+    [`traefik.http.routers.${id}.rule`]: `Host(\`${r.host}\`)`,
+    [`traefik.http.routers.${id}.entrypoints`]: 'websecure',
+    [`traefik.http.routers.${id}.tls`]: 'true',
+    [`traefik.http.services.${id}.loadbalancer.server.port`]: String(r.containerPort),
+  };
+  if (r.hostGuard) {
+    labels[`traefik.http.services.${id}.loadbalancer.passhostheader`] = 'false';
+  }
+  return labels;
+}
+
+/** unport bookkeeping for one kept TCP port. TCP is not host-routed so it needs
+ *  no Traefik labels, but `unport ls` reads these to see what is published:
+ *  Docker labels are the source of truth for what is actually running (§4.8). */
+function tcpLabels(r: TcpRoute, plan: Plan, bind: string): Record<string, string> {
+  return {
+    'unport.enable': 'true',
+    'unport.project': plan.project,
+    'unport.label': plan.label,
+    'unport.service': r.service,
+    [`unport.tcp.${r.containerPort}`]: `${bind}:${r.alloc.port}`,
+    [`unport.wire.${r.containerPort}`]: r.wire,
+  };
+}
+
+/** Decide the override's `networks:` from the RESOLVED network set, not from
+ *  whether the original file declared one. `docker compose config` injects
+ *  `default` into every service that did not name its own networks, but our
+ *  override merges against the ORIGINAL file — where that key is absent.
+ *  Trusting the resolved shape and emitting nothing would drop the service off
+ *  `default` and silently break every internal DNS name. Other networks need no
+ *  restatement: compose merges the maps. */
+function resolveNetworks(svc: ComposeService, network: string): Record<string, null> {
+  const resolved = svc.networks;
+  const names = Array.isArray(resolved) ? resolved : Object.keys(resolved ?? {});
+  return names.includes('default')
+    ? { default: null, [network]: null }
+    : { [network]: null };
 }
 
 /** Rewrite self-advertised addresses when a port could not be preserved.
