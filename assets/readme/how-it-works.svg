@@ -7,7 +7,7 @@
 
   <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace">
     <!-- A: browser -->
-    <g transform="translate(48 92)">
+    <g transform="translate(48 88)">
       <rect width="212" height="104" rx="12" fill="#10161d" stroke="#262c34" stroke-width="1.5"/>
       <text x="22" y="34" font-size="15" letter-spacing="1.5" fill="#6e7a86">BROWSER</text>
       <text x="22" y="66" font-size="21" fill="#56d364">api.shop.test</text>
@@ -15,7 +15,7 @@
     </g>
 
     <!-- B: DNS -->
-    <g transform="translate(300 92)">
+    <g transform="translate(300 88)">
       <rect width="212" height="104" rx="12" fill="#10161d" stroke="#262c34" stroke-width="1.5"/>
       <circle cx="30" cy="30" r="13" fill="#12351f" stroke="#2ea043" stroke-width="1.5"/>
       <text x="30" y="35" text-anchor="middle" font-size="15" font-weight="700" fill="#56d364">1</text>
@@ -25,7 +25,7 @@
     </g>
 
     <!-- C: edge -->
-    <g transform="translate(552 92)">
+    <g transform="translate(552 88)">
       <rect width="212" height="104" rx="12" fill="#10161d" stroke="#262c34" stroke-width="1.5"/>
       <circle cx="30" cy="30" r="13" fill="#12351f" stroke="#2ea043" stroke-width="1.5"/>
       <text x="30" y="35" text-anchor="middle" font-size="15" font-weight="700" fill="#56d364">2</text>
@@ -35,7 +35,7 @@
     </g>
 
     <!-- D: unport network + containers -->
-    <g transform="translate(804 60)">
+    <g transform="translate(804 56)">
       <rect width="348" height="220" rx="12" fill="#0e1319" stroke="#262c34" stroke-width="1.5"/>
       <text x="22" y="34" font-size="15" letter-spacing="1" fill="#6e7a86">docker network: unport</text>
 
@@ -51,19 +51,31 @@
       </g>
     </g>
 
-    <!-- flow arrows -->
+    <!-- request-path arrows (top row) -->
     <g stroke="#3d4650" stroke-width="2" fill="none">
-      <path d="M262 144 H298"/>
-      <path d="M514 144 H550"/>
-      <path d="M766 144 H802"/>
+      <path d="M262 140 H298"/>
+      <path d="M514 140 H550"/>
+      <path d="M766 140 H802"/>
     </g>
     <g fill="#3d4650">
-      <path d="M298 144 l-9 -5 v10 z"/>
-      <path d="M550 144 l-9 -5 v10 z"/>
-      <path d="M802 144 l-9 -5 v10 z"/>
+      <path d="M298 140 l-9 -5 v10 z"/>
+      <path d="M550 140 l-9 -5 v10 z"/>
+      <path d="M802 140 l-9 -5 v10 z"/>
     </g>
 
-    <!-- legend: the third part -->
-    <text x="48" y="316" font-size="16" fill="#8b949e"><tspan fill="#56d364" font-weight="700">3</tspan>  a generated compose override strips each service's ports, joins it to the unport network, and adds the routing labels.</text>
+    <!-- 3: the compose override — a numbered part, like 1 and 2 -->
+    <g transform="translate(48 210)">
+      <rect width="716" height="90" rx="12" fill="#10161d" stroke="#262c34" stroke-width="1.5"/>
+      <circle cx="30" cy="32" r="13" fill="#12351f" stroke="#2ea043" stroke-width="1.5"/>
+      <text x="30" y="37" text-anchor="middle" font-size="15" font-weight="700" fill="#56d364">3</text>
+      <text x="56" y="37" font-size="15" letter-spacing="1.5" fill="#6e7a86">COMPOSE OVERRIDE<tspan fill="#3d4650" letter-spacing="0">  · unport link</tspan></text>
+      <text x="22" y="72" font-size="20" fill="#e6edf3">strip ports<tspan fill="#3d4650">  ·  </tspan>join network<tspan fill="#3d4650">  ·  </tspan>add labels</text>
+    </g>
+
+    <!-- the override wires the services into the network (config, not request flow) -->
+    <g stroke="#3d4650" stroke-width="2" fill="none" stroke-dasharray="5 4">
+      <path d="M764 255 H800"/>
+    </g>
+    <path d="M802 255 l-9 -5 v10 z" fill="#3d4650"/>
   </g>
 </svg>

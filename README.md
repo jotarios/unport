@@ -27,15 +27,15 @@ One honest detail up front: this is not zero ports on your machine. It is two po
 ```bash
 npm i -g unport-cli
 
-unport init            # once per machine: local CA, DNS resolver, shared network, edge
+# once per machine: local CA, DNS resolver, shared network, edge
+unport init
 ```
 
-Then, inside any Compose project:
+Then, inside any Docker Compose project:
 
 ```bash
-unport link            # writes the override and wires COMPOSE_FILE
-docker compose up -d   # your normal command, now routing by hostname
-unport open api        # opens https://api.<project>.test
+unport link
+docker compose up -d
 ```
 
 `unport init` asks for sudo once, to install a DNS resolver file and trust the local certificate authority. It prints exactly what it is about to change before it changes it, and `unport uninstall` reverses all of it.
@@ -44,21 +44,20 @@ If you would rather look before touching anything, `unport plan` prints what unp
 
 ```
 $ unport plan
-unport plan · canals-takehome-eda
-tld .test   bind 127.0.0.1   edge :80 :443   12 services
+unport plan · shop
+tld .test   bind 127.0.0.1   edge :80 :443   5 services
 
 HTTP ROUTES (1)
-  api          :8000   → https://api.canals-takehome-eda.test
+  api          :8000   → https://api.shop.test
 
-TCP FORWARDS (3)
-  db           :5432   → 127.0.0.1:27507 moved (postgresql)
-  kafka        :29092  → 127.0.0.1:29092 kept  (kafka)
-  pgbouncer    :5432   → 127.0.0.1:6432  kept  (postgresql)
+TCP FORWARDS (2)
+  db           :5432   → 127.0.0.1:29817 moved (postgresql)
+  cache        :6379   → 127.0.0.1:6379  kept  (redis)
 
-INTERNAL (8) — no published ports, untouched
+INTERNAL (2) — no published ports, untouched
 
 NOTES
-  ! db: host port 5433 is already in use — moved to 27507
+  ! db: host port 5433 is already in use — moved to 29817
 ```
 
 ## What you type
@@ -152,8 +151,9 @@ From then on the routing config is committed YAML with no "do not edit" banner a
 git clone https://github.com/jotarios/unport.git
 cd unport
 npm install
-npm test        # run the test suite
-npm run build   # compile to dist/
+npm test
+# compile to dist/
+npm run build
 ```
 
 The decisions (planning, the override, port allocation, conflict detection) live in `src/core` and are tested directly, apart from any IO. `src/commands` wires them to the CLI, and `DESIGN.md` records the reasoning behind the parts that were not obvious.
