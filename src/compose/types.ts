@@ -22,6 +22,11 @@ export interface XUnport {
   tcp_port?: number;
   /** mark this service as the project's reverse proxy (DESIGN.md §4.10) */
   gateway?: boolean;
+  /** force the dev-server host guard on (true) or off (false). Dev servers
+   *  (Vite/webpack/…) reject unknown Host headers; when on, unport routes the
+   *  service so it sees a loopback/IP host it trusts. Auto-detected by port
+   *  otherwise (DESIGN.md §4.12). */
+  devServer?: boolean;
   /** name of the connection variable `unport env` should emit for this service */
   env?: string;
   headers?: Record<string, string>;

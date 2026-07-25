@@ -104,6 +104,55 @@ describe('override — ports', () => {
   });
 });
 
+describe('override — dev-server host guard (§4.11)', () => {
+  it('sets passHostHeader:false for a Vite dev server so the .test host is accepted', async () => {
+    const { yaml } = await gen({
+      frontend: { image: 'node', ports: [{ target: 5173, published: '5173' }] },
+    });
+    assert.match(yaml, /loadbalancer\.passhostheader: "false"/);
+  });
+
+  it('does not set it for an ordinary HTTP service', async () => {
+    const { yaml } = await gen({
+      api: { image: 'app', ports: [{ target: 8000, published: '8000' }] },
+    });
+    assert.doesNotMatch(yaml, /passhostheader/);
+  });
+
+  it('honors x-unport.devServer: false on a known dev-server port', async () => {
+    const { yaml } = await gen({
+      frontend: {
+        image: 'node',
+        ports: [{ target: 5173, published: '5173' }],
+        'x-unport': { devServer: false },
+      },
+    });
+    assert.doesNotMatch(yaml, /passhostheader/);
+  });
+
+  it('honors x-unport.devServer: true on a generic port', async () => {
+    const { yaml } = await gen({
+      web: {
+        image: 'node',
+        ports: [{ target: 3000, published: '3000' }],
+        'x-unport': { devServer: true },
+      },
+    });
+    assert.match(yaml, /loadbalancer\.passhostheader: "false"/);
+  });
+
+  it('explains the decision in a plan note', async () => {
+    const project: ComposeProject = {
+      name: 'p',
+      services: { frontend: { image: 'node', ports: [{ target: 5173, published: '5173' }] } },
+    };
+    const plan = await buildPlan(project, { probe: freeAll });
+    const note = plan.warnings.find((w) => w.code === 'host-guard');
+    assert.ok(note, 'a host-guard note is emitted');
+    assert.match(note.message, /dev server|blocks unknown hostnames/i);
+  });
+});
+
 describe('override — self-advertised addresses', () => {
   it('rewrites the advertised port when it could not be preserved', async () => {
     const project: ComposeProject = {

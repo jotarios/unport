@@ -77,6 +77,12 @@ export function buildOverride(opts: OverrideOptions): OverrideResult {
             [`traefik.http.routers.${id}.tls`]: 'true',
             [`traefik.http.services.${id}.loadbalancer.server.port`]: String(r.containerPort),
           });
+          // Dev servers reject the `.test` Host (§4.12). passHostHeader:false
+          // makes Traefik forward the backend's own IP instead, which they
+          // trust, so the hostname works with no edit to the project's config.
+          if (r.hostGuard) {
+            labels[`traefik.http.services.${id}.loadbalancer.passhostheader`] = 'false';
+          }
           break;
         }
         case 'tcp':

@@ -4,6 +4,7 @@
 import type { ComposeProject, ComposeService } from '../compose/types.ts';
 import { servicePorts } from '../compose/types.ts';
 import { classify, collapseTlsTwins, groupContiguous } from './classify.ts';
+import { detectHostGuard, type HostGuard } from './devserver.ts';
 import { detectGateway, type Gateway } from './gateway.ts';
 import { findLabelCollisions, hostname, validateHostname } from './naming.ts';
 import { allocate, isHostPortFree, type Allocation, type PortProbe } from './ports.ts';
@@ -18,6 +19,9 @@ export interface HttpRoute {
   guessed: boolean;
   /** TLS twin folded into this route (§4.1) */
   tlsTwin?: number;
+  /** service host-checks (Vite/webpack/…); route it with passHostHeader:false
+   *  so the dev server sees a host it trusts, not the `.test` name (§4.12) */
+  hostGuard?: HostGuard;
 }
 
 export interface TcpRoute {
@@ -275,6 +279,21 @@ export async function buildPlan(project: ComposeProject, opts: PlanOptions = {})
         guessed: !forced && c.kind === 'unknown',
       };
       if (twin) route.tlsTwin = twin.tls;
+
+      const guard = detectHostGuard(svc, spec.target);
+      if (guard) {
+        route.hostGuard = guard;
+        warn({
+          level: 'info',
+          code: 'host-guard',
+          service: name,
+          message:
+            `${name} looks like a dev server that blocks unknown hostnames ` +
+            `(${guard.signals.join('; ')}) — routing it so it sees a loopback ` +
+            `host, so ${host} works without editing its config. ` +
+            `Turn off with x-unport.devServer: false`,
+        });
+      }
       routes.push(route);
 
       if (route.guessed) {

@@ -575,6 +575,39 @@ the address is still printed — refusing to answer would break the scripting
 contract to prevent a problem the user can see for themselves. `plan` reports
 drift as a first-class section, since inspecting is what it is for.
 
+### 4.12 Dev servers that reject unknown hostnames
+
+Vite, Angular, webpack-dev-server and CRA allowlist the `Host` header as
+DNS-rebinding protection. Give one a real `frontend.foo.test` hostname and it
+answers `403 Blocked request. This host is not allowed`, telling the developer
+to add the name to `server.allowedHosts`. That is a manual edit per project,
+which is exactly the friction unport exists to remove: unport handed the service
+a hostname it did not trust yet.
+
+The fix trades on what these servers *do* trust. Reading Vite 4.5's own host
+check confirms it: a Host that is `localhost`, `*.localhost`, or any IPv4/IPv6
+literal is allowed with no config, because DNS rebinding cannot target an
+address. Verified against a live container: `Host: frontend.openshorts.test`
+returns 403, while `localhost`, `127.0.0.1` and the container's own IP all
+return 200.
+
+Traefik's Docker provider already builds each backend URL from the container's
+IP. So routing a dev server with `passHostHeader: false` makes Traefik forward
+that IP as the Host instead of the `.test` name, and the check passes with no
+edit to the project. The dev server never learns its `.test` name — which is the
+cost, and the reason this is scoped to services that actually host-check rather
+than applied to everything. A gateway (§4.10) is the opposite case: it needs the
+real Host to route, so it never gets the guard.
+
+Detection is static, from compose only, so the override stays deterministic:
+a small set of unambiguous dev-server ports (5173 Vite, 4200 Angular, 4321
+Astro, 6006 Storybook) turns it on. Generic ports like 3000 and 8080 are left
+alone — they front ordinary apps far more often than dev servers, and guarding
+them would hide the real hostname from a service that wanted it.
+`x-unport.devServer: true` forces it on for those; `false` opts a flagged
+service out. Every time the guard fires, `plan` and `link` say so in a note, so
+the one behaviour that is not visible in the address is visible in the output.
+
 ## 5. Decisions I'd make now
 
 | Question | Call |

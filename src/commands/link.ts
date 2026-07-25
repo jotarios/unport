@@ -153,6 +153,16 @@ export async function linkCommand(opts: LinkOptions): Promise<number> {
   out();
   for (const line of addressLines(plan)) out(line);
 
+  // The host guard (§4.12) changes what the dev server sees, so say so here
+  // where the user is acting, not only in `plan`. Detail stays in `plan`.
+  const guards = plan.warnings.filter((w) => w.code === 'host-guard');
+  if (guards.length > 0) {
+    out();
+    for (const g of guards) {
+      out(`  ${yellow('!')} ${g.service} ${dim('is a dev server — routed so it accepts the .test hostname (x-unport.devServer: false to opt out)')}`);
+    }
+  }
+
   out();
   out(`  ${dim('next:')} docker compose up -d`);
   out(`  ${dim('undo:')} unport unlink`);
