@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="410" viewBox="0 0 1200 410" role="img" aria-labelledby="t d">
+  <title id="t">unport</title>
+  <desc id="d">unport gives every Docker Compose service a real HTTPS hostname such as api.shop.test instead of a localhost port. The panel shows unport ls listing services across the shop and demo projects, each reachable at its own address.</desc>
+
+  <rect width="1200" height="410" rx="24" fill="#0b0f14"/>
+  <rect x="1" y="1" width="1198" height="408" rx="23" fill="none" stroke="#1b222b" stroke-width="1.5"/>
+
+  <!-- left: title block -->
+  <g transform="translate(72 0)" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">
+    <text x="2" y="94" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" letter-spacing="2" fill="#6e7a86">DOCKER COMPOSE · NO PUBLISHED PORTS</text>
+
+    <text x="0" y="182" font-size="96" font-weight="800" letter-spacing="-2" fill="#e6edf3">unport</text>
+
+    <text x="2" y="246" font-size="29" font-weight="500" fill="#9aa5b1">Give every Compose service a real</text>
+    <text x="2" y="286" font-size="29" font-weight="500" fill="#9aa5b1">HTTPS hostname, not a localhost port.</text>
+
+    <g transform="translate(2 322)">
+      <rect x="0" y="0" width="272" height="38" rx="9" fill="#161b22" stroke="#262c34" stroke-width="1.5"/>
+      <text x="18" y="25" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" fill="#adbac7"><tspan fill="#56d364">$</tspan> npm i -g unport-cli</text>
+    </g>
+  </g>
+
+  <!-- right: real `unport ls` terminal -->
+  <g transform="translate(648 56)">
+    <rect x="0" y="0" width="480" height="312" rx="14" fill="#10161d" stroke="#262c34" stroke-width="1.5"/>
+    <circle cx="26" cy="24" r="5.5" fill="#ff5f56"/>
+    <circle cx="46" cy="24" r="5.5" fill="#ffbd2e"/>
+    <circle cx="66" cy="24" r="5.5" fill="#27c93f"/>
+    <text x="240" y="29" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" fill="#6e7a86">unport ls</text>
+    <line x1="0" y1="48" x2="480" y2="48" stroke="#20262a" stroke-width="1.5"/>
+
+    <g transform="translate(24 44)" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="21">
+      <text x="0" y="40" fill="#e6edf3"><tspan fill="#56d364">$</tspan> unport ls</text>
+
+      <text x="0" y="82" fill="#adbac7" font-weight="600">shop</text>
+      <text x="0" y="114" fill="#8b949e"><tspan fill="#3fb950">✓</tspan> api    <tspan fill="#56d364">https://api.shop.test</tspan></text>
+      <text x="0" y="146" fill="#6e7a86"><tspan fill="#3fb950">✓</tspan> cache  127.0.0.1:6379</text>
+
+      <text x="0" y="188" fill="#adbac7" font-weight="600">demo</text>
+      <text x="0" y="220" fill="#8b949e"><tspan fill="#3fb950">✓</tspan> web    <tspan fill="#56d364">https://web.demo.test</tspan></text>
+      <text x="0" y="252" fill="#6e7a86"><tspan fill="#3fb950">✓</tspan> db     127.0.0.1:5433</text>
+    </g>
+  </g>
+</svg>
